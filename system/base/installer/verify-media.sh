@@ -26,21 +26,41 @@ command -v openssl >/dev/null 2>&1 || fail "openssl is unavailable"
 command -v sha256sum >/dev/null 2>&1 || fail "sha256sum is unavailable"
 command -v awk >/dev/null 2>&1 || fail "awk is unavailable"
 
-# The signed manifest is deliberately limited to the four assets used by the
-# installer. Reject unexpected paths even when the signature is valid.
+SECUREBOOT_CERT="$MEDIA_ROOT/secureboot/aura-uefi-db.cer"
+SECUREBOOT_FINGERPRINT="$MEDIA_ROOT/secureboot/aura-uefi-db.fingerprint"
+SECUREBOOT_PRESENT=0
+if [ -e "$SECUREBOOT_CERT" ] || [ -e "$SECUREBOOT_FINGERPRINT" ]; then
+    [ -s "$SECUREBOOT_CERT" ] && [ -s "$SECUREBOOT_FINGERPRINT" ] ||
+        fail "Secure Boot certificate metadata is incomplete"
+    SECUREBOOT_PRESENT=1
+fi
+
+# The signed manifest is deliberately limited to the four installer assets,
+# plus the certificate and fingerprint when Secure Boot media is present.
+# Reject unexpected paths and duplicate entries even with a valid signature.
 awk -v rootfs="rootfs/aura-base-$ARCH.tar.gz" \
     -v kernel="boot/aura-kernel-image-$ARCH.deb" \
     -v meta="boot/aura-kernel-$ARCH.deb" \
-    -v esp="boot/efi.img" '
+    -v esp="boot/efi.img" \
+    -v secureboot_cert="secureboot/aura-uefi-db.cer" \
+    -v secureboot_fingerprint="secureboot/aura-uefi-db.fingerprint" \
+    -v secureboot_expected="$SECUREBOOT_PRESENT" '
     NF != 2 || length($1) != 64 || $1 !~ /^[[:xdigit:]]+$/ { invalid = 1; next }
     $2 == rootfs { seen_rootfs++; next }
     $2 == kernel { seen_kernel++; next }
     $2 == meta { seen_meta++; next }
     $2 == esp { seen_esp++; next }
+    $2 == secureboot_cert { seen_secureboot_cert++; next }
+    $2 == secureboot_fingerprint { seen_secureboot_fingerprint++; next }
     { invalid = 1 }
     END {
-        if (invalid || NR != 4 || seen_rootfs != 1 || seen_kernel != 1 ||
-            seen_meta != 1 || seen_esp != 1) {
+        expected_entries = secureboot_expected == 1 ? 6 : 4
+        if (invalid || NR != expected_entries || seen_rootfs != 1 || seen_kernel != 1 ||
+            seen_meta != 1 || seen_esp != 1 ||
+            (secureboot_expected == 1 &&
+             (seen_secureboot_cert != 1 || seen_secureboot_fingerprint != 1)) ||
+            (secureboot_expected != 1 &&
+             (seen_secureboot_cert || seen_secureboot_fingerprint))) {
             exit 1
         }
     }
@@ -54,5 +74,28 @@ openssl pkeyutl -verify -pubin -inkey "$PUBLIC_KEY_FILE" -rawin \
     cd "$MEDIA_ROOT"
     sha256sum --check --strict --status aura-payloads.sha256
 ) || fail "one or more signed installer payloads failed SHA-256 verification"
+
+if [ "$SECUREBOOT_PRESENT" -eq 1 ]; then
+    expected_fingerprint=$(awk '
+        NF == 2 && $2 == "SHA256(aura-uefi-db.cer)" {
+            value = toupper($1)
+            count++
+        }
+        END {
+            if (NR != 1 || count != 1) exit 1
+            print value
+        }
+    ' "$SECUREBOOT_FINGERPRINT") ||
+        fail "Secure Boot certificate fingerprint file is malformed"
+    case "$expected_fingerprint" in
+        ''|*[!0123456789ABCDEF]*) fail "Secure Boot certificate fingerprint is not hexadecimal" ;;
+    esac
+    [ "${#expected_fingerprint}" -eq 64 ] ||
+        fail "Secure Boot certificate fingerprint must contain 64 hexadecimal characters"
+    actual_fingerprint=$(openssl x509 -inform DER -in "$SECUREBOOT_CERT" -outform DER |
+        sha256sum | awk '{print toupper($1)}')
+    [ "$actual_fingerprint" = "$expected_fingerprint" ] ||
+        fail "Secure Boot certificate fingerprint does not match the embedded certificate"
+fi
 
 printf 'AURA_MEDIA_SIGNATURE_OK\n'
