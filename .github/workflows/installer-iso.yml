@@ -469,6 +469,8 @@ jobs:
           chmod 0700 "$key_dir" "$GNUPGHOME"
           printf '%s\n' "$AURA_APT_REPOSITORY_SIGNING_KEY_ASC" > "$key_dir/private.asc"
           printf '%s\n' "$AURA_APT_REPOSITORY_PUBLIC_KEY_ASC" > "$key_dir/public.asc"
+          chmod 0600 "$key_dir/private.asc"
+          chmod 0644 "$key_dir/public.asc"
           public_fingerprint="$(gpg --batch --show-keys --with-colons "$key_dir/public.asc" | awk -F: '$1 == "fpr" { print toupper($10); exit }')"
           [[ "$public_fingerprint" == "${AURA_APT_REPOSITORY_FINGERPRINT^^}" ]]
           gpg --batch --import "$key_dir/private.asc" "$key_dir/public.asc"
@@ -504,4 +506,8 @@ jobs:
           destination_dir: apt
           keep_files: true
           commit_message: "publish: Aura kernel APT repository ${{ github.ref_name }}"
+
+      - name: Remove transient APT repository signing material
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/aura-apt-publish-key"
 
