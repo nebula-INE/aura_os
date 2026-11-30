@@ -35,9 +35,9 @@ sanitize() {
 read_meminfo() {
   awk '
     $1 == "MemTotal:" { total = $2 }
-    $1 == "MemAvailable:" { available = $2 }
+    $1 == "MemAvailable:" { available = $2; have_available = 1 }
     END {
-      if (total > 0 && available >= 0) {
+      if (total > 0 && have_available) {
         printf "%d %d\n", total, available
       } else {
         exit 1
