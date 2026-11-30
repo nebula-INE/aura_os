@@ -8,6 +8,7 @@ INITRAMFS_IMAGE="${INITRAMFS_IMAGE:-$ROOT_DIR/build/initramfs/aura-initramfs-$TA
 OUTPUT_DIR="${OUTPUT_DIR:-$ROOT_DIR/build/kernel-packages/$TARGET_ARCH}"
 MODULES_ROOT="${MODULES_ROOT:-$ROOT_DIR/build/kernel-installed/$TARGET_ARCH/modules-root}"
 MODULES_ENABLED_FILE="${MODULES_ENABLED_FILE:-$ROOT_DIR/build/kernel-installed/$TARGET_ARCH/modules-enabled}"
+AURA_SECURE_BOOT="${AURA_SECURE_BOOT:-0}"
 KERNEL_RELEASE_FILE="$ROOT_DIR/build/kernel-installed/$TARGET_ARCH/kernelrelease"
 if [[ -z "${KERNEL_RELEASE:-}" ]]; then
   [[ -s "$KERNEL_RELEASE_FILE" ]] || { echo "error: exact kernel release metadata is missing: $KERNEL_RELEASE_FILE" >&2; exit 1; }
@@ -45,6 +46,58 @@ case "$MODULES_ENABLED" in
     ;;
   *) echo "error: invalid kernel module build marker: $MODULES_ENABLED" >&2; exit 1 ;;
 esac
+
+SECURE_BOOT_REPORT="$KERNEL_IMAGE.secureboot.txt"
+MODULE_SIGNATURE_REPORT="${MODULE_SIGNATURE_REPORT:-$OUTPUT_DIR/modules-signatures.txt}"
+SECURE_BOOT_CERT_DER_FILE="${AURA_UEFI_SECURE_BOOT_CERT_DER_FILE:-}"
+SECURE_BOOT_CERT_SHA256="${AURA_UEFI_SECURE_BOOT_CERT_SHA256:-}"
+SECURE_BOOT_FINGERPRINT=""
+case "$AURA_SECURE_BOOT" in
+  0) ;;
+  1)
+    [[ -s "$SECURE_BOOT_REPORT" ]] || {
+      echo "error: signed installed-kernel verification report is missing: $SECURE_BOOT_REPORT" >&2
+      exit 1
+    }
+    [[ -s "$MODULE_SIGNATURE_REPORT" ]] || {
+      echo "error: signed kernel-module report is missing: $MODULE_SIGNATURE_REPORT" >&2
+      exit 1
+    }
+    [[ -s "$SECURE_BOOT_CERT_DER_FILE" ]] || {
+      echo "error: UEFI Secure Boot DER certificate is missing." >&2
+      exit 1
+    }
+    SECURE_BOOT_FINGERPRINT="$(sha256sum "$SECURE_BOOT_CERT_DER_FILE" | awk '{print toupper($1)}')"
+    normalized_fingerprint="$(tr -d ':[:space:]' <<< "$SECURE_BOOT_CERT_SHA256" | tr '[:lower:]' '[:upper:]')"
+    [[ "$normalized_fingerprint" =~ ^[A-F0-9]{64}$ && "$SECURE_BOOT_FINGERPRINT" == "$normalized_fingerprint" ]] || {
+      echo "error: packaged Secure Boot certificate fingerprint does not match the prepared identity." >&2
+      exit 1
+    }
+    grep -Fqx "Certificate DER SHA-256: $SECURE_BOOT_FINGERPRINT" "$SECURE_BOOT_REPORT" || {
+      echo "error: installed-kernel signature report uses a different certificate." >&2
+      exit 1
+    }
+    grep -Fqx "Certificate DER SHA-256: $SECURE_BOOT_FINGERPRINT" "$MODULE_SIGNATURE_REPORT" || {
+      echo "error: kernel-module signature report uses a different certificate." >&2
+      exit 1
+    }
+    signed_modules="$(awk -F': ' '$1 == "Signed modules" { print $2; exit }' "$MODULE_SIGNATURE_REPORT")"
+    [[ "$signed_modules" =~ ^[0-9]+$ ]] || {
+      echo "error: kernel-module report has no valid signed-module count." >&2
+      exit 1
+    }
+    if [[ "$MODULES_ENABLED" == "1" ]]; then
+      module_files="$(find "$MODULES_ROOT/lib/modules/$KERNEL_RELEASE" -type f \\( -name '*.ko' -o -name '*.ko.xz' -o -name '*.ko.zst' -o -name '*.ko.gz' \\) | wc -l | tr -d '[:space:]')"
+    else
+      module_files=0
+    fi
+    [[ "$signed_modules" == "$module_files" ]] || {
+      echo "error: signed-module report count ($signed_modules) does not match packaged modules ($module_files)." >&2
+      exit 1
+    }
+    ;;
+  *) echo "error: AURA_SECURE_BOOT must be 0 or 1." >&2; exit 2 ;;
+esac
 [[ "$PACKAGE_VERSION" =~ ^[0-9][A-Za-z0-9.+:~-]*$ ]] || { echo "error: invalid Debian package version: $PACKAGE_VERSION" >&2; exit 2; }
 
 IMAGE_PACKAGE="aura-kernel-image-$KERNEL_RELEASE"
@@ -58,6 +111,20 @@ mkdir -p "$META_ROOT/DEBIAN" "$META_ROOT/usr/share/aura-kernel" "$META_ROOT/usr/
 mkdir -p "$META_ROOT/etc/systemd/system/multi-user.target.wants"
 
 install -m 0644 "$KERNEL_IMAGE" "$IMAGE_ROOT/boot/vmlinuz-aura-$KERNEL_RELEASE"
+if [[ "$AURA_SECURE_BOOT" == "1" ]]; then
+  mkdir -p "$IMAGE_ROOT/usr/share/aura-kernel/secureboot"
+  install -m 0644 "$SECURE_BOOT_REPORT" \
+    "$IMAGE_ROOT/usr/share/aura-kernel/$KERNEL_RELEASE.secureboot.txt"
+  install -m 0644 "$MODULE_SIGNATURE_REPORT" \
+    "$IMAGE_ROOT/usr/share/aura-kernel/$KERNEL_RELEASE.modules-signatures.txt"
+  install -m 0644 "$SECURE_BOOT_CERT_DER_FILE" \
+    "$IMAGE_ROOT/usr/share/aura-kernel/secureboot/aura-uefi-db.cer"
+  cat > "$IMAGE_ROOT/usr/share/aura-kernel/$KERNEL_RELEASE.secureboot.conf" <<CONF
+AURA_SECURE_BOOT_KERNEL=1
+AURA_SECURE_BOOT_MODULES=$MODULES_ENABLED
+AURA_SECURE_BOOT_CERT_SHA256=$SECURE_BOOT_FINGERPRINT
+CONF
+fi
 if [[ "$INITRAMFS_MODE" == external ]]; then
   install -m 0644 "$INITRAMFS_IMAGE" "$IMAGE_ROOT/boot/aura-initramfs-$KERNEL_RELEASE.cpio.gz"
 fi
