@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import os
 import subprocess
 import tempfile
@@ -95,10 +96,63 @@ class InstallerSigningTests(unittest.TestCase):
             timeout=15,
         )
 
+    def _add_secure_boot_certificate(self) -> Path:
+        secureboot_dir = self.media / "secureboot"
+        secureboot_dir.mkdir()
+        certificate_pem = self.base / "secureboot-test.pem"
+        certificate_der = secureboot_dir / "aura-uefi-db.cer"
+        subprocess.run(
+            [
+                "openssl", "req", "-new", "-x509", "-newkey", "rsa:2048", "-nodes",
+                "-sha256", "-days", "30", "-keyout", str(self.base / "secureboot-test-key.pem"),
+                "-out", str(certificate_pem), "-subj", "/CN=Aura installer test signing/",
+            ],
+            check=True,
+            capture_output=True,
+            timeout=30,
+        )
+        subprocess.run(
+            [
+                "openssl", "x509", "-in", str(certificate_pem), "-outform", "DER",
+                "-out", str(certificate_der),
+            ],
+            check=True,
+            capture_output=True,
+            timeout=15,
+        )
+        fingerprint = hashlib.sha256(certificate_der.read_bytes()).hexdigest().upper()
+        fingerprint_file = secureboot_dir / "aura-uefi-db.fingerprint"
+        fingerprint_file.write_text(
+            f"{fingerprint}  SHA256(aura-uefi-db.cer)\n", encoding="ascii"
+        )
+        self.expected["secureboot/aura-uefi-db.cer"] = certificate_der.read_bytes()
+        self.expected["secureboot/aura-uefi-db.fingerprint"] = fingerprint_file.read_bytes()
+        self._write_manifest()
+        self._sign_manifest()
+        return fingerprint_file
+
     def test_valid_signed_manifest_and_all_payload_hashes_are_accepted(self) -> None:
         result = self._verify()
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("AURA_MEDIA_SIGNATURE_OK", result.stdout)
+
+    def test_secure_boot_certificate_and_fingerprint_are_accepted(self) -> None:
+        self._add_secure_boot_certificate()
+        result = self._verify()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("AURA_MEDIA_SIGNATURE_OK", result.stdout)
+
+    def test_secure_boot_certificate_fingerprint_mismatch_is_rejected(self) -> None:
+        fingerprint_file = self._add_secure_boot_certificate()
+        contents = fingerprint_file.read_text(encoding="ascii")
+        wrong = ("0" if contents[0] != "0" else "1") + contents[1:]
+        fingerprint_file.write_text(wrong, encoding="ascii")
+        self.expected["secureboot/aura-uefi-db.fingerprint"] = fingerprint_file.read_bytes()
+        self._write_manifest()
+        self._sign_manifest()
+        result = self._verify()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("fingerprint does not match", result.stderr)
 
     def test_modified_payload_is_rejected_even_when_manifest_signature_is_valid(self) -> None:
         (self.media / "boot/aura-kernel-image-x86_64.deb").write_bytes(b"tampered kernel")
