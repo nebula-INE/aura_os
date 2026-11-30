@@ -98,7 +98,7 @@ A custom kernel is out of initial scope. Reconsidering that decision would requi
 - [ ] Establish repository layout, conventions, and pinned toolchains.
 - [x] Add CI for the initial pinned x86-64 Linux kernel build.
 - [x] Add CI for base userspace builds and three-architecture QEMU boot/integration smoke tests. Formatting and static-analysis policy remains a separate follow-up.
-- [x] Add a dependency-light benchmark collector and repeatable capture/comparison protocol (\`scripts/aura-benchmark.sh\`; [performance benchmark guide](docs/performance-benchmark.md)).
+- [x] Add a dependency-light benchmark collector and repeatable capture/comparison protocol (`scripts/aura-benchmark.sh`; [performance benchmark guide](docs/performance-benchmark.md)).
 - [ ] Capture initial Linux baselines on each reference architecture and compare them with Linux Mint on identical hardware.
 - [ ] Record idle-service, memory, CPU, startup, and I/O measurements before tuning.
 
