@@ -2,7 +2,7 @@
 
 > Status: Active bring-up
 > Project: aura_os
-> Last updated: 2026-11-27
+> Last updated: 2026-11-30
 
 ## 1. Vision
 
@@ -186,8 +186,10 @@ A custom kernel is out of initial scope. Reconsidering that decision would requi
 
 - [x] Define Ed25519 signed installer payload manifests and detached ISO checksum signatures (ADR 0017).
 - [ ] Provision the persistent release key through GitHub Secret/Variable and publish its fingerprint through an independent channel before trusted releases.
-- [x] Add dedicated RSA/X.509 Authenticode signing and offline verification for EFI-stub boot media, with isolated ephemeral CI and persistent release key paths (ADR 0021). This is a boot-media foundation only.
-- [ ] Validate owner-key enrollment and firmware Secure Boot boot tests on x86-64 and AArch64; complete the installed GRUB/kernel/module chain before claiming installed-system support. RISC-V firmware support remains separately unverified.
+- [x] Add dedicated RSA/X.509 Authenticode signing and offline verification for EFI-stub boot media, with isolated ephemeral CI and persistent release key paths (ADR 0021).
+- [x] Sign versioned installed EFI-stub kernels and enforce signed loadable modules using the same X.509 identity; package the public certificate and signature reports (ADR 0022). CI verifies signatures offline for all three targets.
+- [ ] Select and validate the installed GRUB + initramfs trust chain; Secure Boot still must be disabled before the first installed-system boot.
+- [ ] Validate owner-key enrollment and firmware Secure Boot boot tests on x86-64 and AArch64. RISC-V firmware support remains separately unverified.
 - [ ] Harden default services, permissions, and network exposure.
 - [ ] Establish vulnerability tracking and kernel/userspace update cadence.
 - [ ] Validate `apt upgrade` of `aura-kernel`, matched initramfs deployment, GRUB regeneration, failed-candidate fallback, and previous-kernel rollback on x86-64, AArch64, and RV64GC.
