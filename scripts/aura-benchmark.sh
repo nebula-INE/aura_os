@@ -234,6 +234,15 @@ compare() {
       printf "%s\t%s\t%s\t%.2f%% (%s)\t%s\n", name, b, c, delta, outcome, direction
     }
     END {
+      if (baseline["architecture"] != "" && candidate["architecture"] != "" &&
+          baseline["architecture"] != candidate["architecture"]) {
+        print "error: cannot compare different architectures" > "/dev/stderr"
+        exit 2
+      }
+      if (baseline["cpu_model"] != "" && candidate["cpu_model"] != "" &&
+          baseline["cpu_model"] != candidate["cpu_model"]) {
+        print "warning: CPU models differ; treat this comparison as non-equivalent" > "/dev/stderr"
+      }
       print "metric\tbaseline\tcandidate\tdelta\tdirection"
       report("memory_available_avg_kib", "higher")
       report("cpu_busy_pct", "lower")
