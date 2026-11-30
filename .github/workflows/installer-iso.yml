@@ -23,7 +23,9 @@ on:
       - "docs/secure-boot.md"
       - "tests/test_secure_boot.py"
       - "scripts/sign-efi-image.sh"
+      - "scripts/verify-kernel-modules.sh"
       - "scripts/prepare-uefi-secureboot-key.sh"
+      - "tests/test_kernel_module_signing.py"
       - "scripts/build-uefi-iso.sh"
       - "scripts/build-base-rootfs.sh"
       - "scripts/prepare-debian-trixie-keyring.sh"
@@ -61,7 +63,9 @@ on:
       - "docs/secure-boot.md"
       - "tests/test_secure_boot.py"
       - "scripts/sign-efi-image.sh"
+      - "scripts/verify-kernel-modules.sh"
       - "scripts/prepare-uefi-secureboot-key.sh"
+      - "tests/test_kernel_module_signing.py"
       - "scripts/build-uefi-iso.sh"
       - "scripts/build-base-rootfs.sh"
       - "scripts/prepare-debian-trixie-keyring.sh"
@@ -122,7 +126,7 @@ jobs:
             scripts/build-installer-initramfs.sh scripts/build-installed-kernel.sh \
             scripts/build-kernel-efi-iso.sh scripts/build-kernel-package.sh scripts/build-uefi-iso.sh \
             scripts/prepare-uefi-secureboot-key.sh scripts/sign-efi-image.sh \
-            scripts/ensure-ubuntu-apt-sources.sh
+            scripts/verify-kernel-modules.sh scripts/ensure-ubuntu-apt-sources.sh
           sh -n system/base/installer/init system/base/installer/install.sh \
             system/base/installer/rescue.sh system/base/installer/backup.sh \
             system/base/installer/restore.sh system/base/installer/verify-media.sh \
@@ -134,6 +138,7 @@ jobs:
           python3 -m unittest discover -s tests -p 'test_installer_contract.py' -v
           python3 -m unittest discover -s tests -p 'test_installer_signing.py' -v
           python3 -m unittest discover -s tests -p 'test_secure_boot.py' -v
+          python3 -m unittest discover -s tests -p 'test_kernel_module_signing.py' -v
           python3 -m unittest discover -s tests -p 'test_kernel_package.py' -v
           python3 -m unittest discover -s tests -p 'test_kernel_lifecycle.py' -v
           python3 -m unittest discover -s tests -p 'test_base_rootfs.py' -v
@@ -277,16 +282,18 @@ jobs:
           [[ "$actual" == "$AURA_UEFI_SECURE_BOOT_CERT_SHA256" ]]
           grep -Fq "Certificate DER SHA-256: $actual" "$signed.secureboot.txt"
 
-      - name: Build the GRUB-loaded kernel for the installed system
+      - name: Build and sign the GRUB-loaded kernel for the installed system
         env:
           TARGET_ARCH: ${{ matrix.target_arch }}
           JOBS: "2"
+          AURA_SECURE_BOOT: "1"
         run: bash scripts/build-installed-kernel.sh
 
-      - name: Build versioned Debian kernel packages
+      - name: Build versioned Debian kernel packages with signature metadata
         env:
           TARGET_ARCH: ${{ matrix.target_arch }}
           JOBS: "2"
+          AURA_SECURE_BOOT: "1"
         run: bash scripts/build-kernel-package.sh
 
       - name: Assemble the installable UEFI ISO
