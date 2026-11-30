@@ -9,6 +9,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 PREPARE = ROOT / "scripts/prepare-grub-signing-key.sh"
 BUILDER = ROOT / "scripts/build-signed-grub-efi.sh"
+UPDATE_GRUB_MENU = ROOT / "system/base/kernel/update-grub-menu"
 MODULES = (
     "part_gpt", "ext2", "search", "search_label", "search_fs_uuid",
     "probe", "normal", "linux", "gzio", "pgp", "gcry_rsa",
@@ -205,6 +206,83 @@ exit 0
         self.assertTrue(Path(str(signed) + ".secureboot.txt").is_file())
         self.assertIn(f"GRUB verification key fingerprint: {fingerprint}",
                       Path(str(signed) + ".provenance.txt").read_text(encoding="utf-8"))
+
+    def create_signed_installed_root(self) -> tuple[Path, str, Path, dict[str, Path]]:
+        fingerprint, public_key, gnupg_home = self.prepare_key()
+        installed_root = self.root / "installed-root"
+        (installed_root / "etc/aura-kernel").mkdir(parents=True)
+        (installed_root / "etc/aura-kernel/secureboot").write_text(
+            "enabled\\n", encoding="ascii"
+        )
+        trusted_key = (
+            installed_root / "usr/share/aura-kernel/secureboot/grub-trusted-key.gpg"
+        )
+        trusted_key.parent.mkdir(parents=True)
+        trusted_key.write_bytes(public_key.read_bytes())
+
+        payloads = {
+            "boot/grub/aura-grub.cfg": b"set timeout=5\\n",
+            "boot/vmlinuz-aura-current": b"current kernel payload\\n",
+            "boot/vmlinuz-aura-fallback": b"fallback kernel payload\\n",
+            "boot/aura-initramfs-current.cpio.gz": b"current initramfs payload\\n",
+            "boot/aura-initramfs-fallback.cpio.gz": b"fallback initramfs payload\\n",
+        }
+        paths: dict[str, Path] = {}
+        for relative, content in payloads.items():
+            payload = installed_root / "boot" / Path(relative).relative_to("boot")
+            payload.parent.mkdir(parents=True, exist_ok=True)
+            payload.write_bytes(content)
+            signature = Path(str(payload) + ".sig")
+            subprocess.run(
+                [
+                    "gpg", "--batch", "--homedir", str(gnupg_home),
+                    "--local-user", fingerprint, "--digest-algo", "SHA256",
+                    "--detach-sign", "--output", str(signature), str(payload),
+                ],
+                check=True, capture_output=True, timeout=30,
+            )
+            paths[relative] = payload
+        return installed_root, fingerprint, gnupg_home, paths
+
+    def run_secure_menu_validation(self, installed_root: Path) -> subprocess.CompletedProcess[str]:
+        env = os.environ.copy()
+        env["AURA_ROOT"] = str(installed_root)
+        return subprocess.run(
+            ["sh", str(UPDATE_GRUB_MENU)],
+            cwd=ROOT, env=env, check=False, capture_output=True,
+            text=True, timeout=30,
+        )
+
+    def test_installed_update_hook_accepts_all_signed_grub_boot_assets(self) -> None:
+        installed_root, _, _, _ = self.create_signed_installed_root()
+        result = self.run_secure_menu_validation(installed_root)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("Validated signed GRUB menu", result.stdout)
+
+    def test_installed_update_hook_rejects_modified_menu_kernel_and_initramfs(self) -> None:
+        installed_root, _, _, paths = self.create_signed_installed_root()
+        for relative, payload in paths.items():
+            with self.subTest(payload=relative):
+                original = payload.read_bytes()
+                try:
+                    payload.write_bytes(original + b"tampered")
+                    result = self.run_secure_menu_validation(installed_root)
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertTrue(
+                        "BAD signature" in result.stderr or
+                        "signature" in result.stderr.lower(),
+                        result.stdout + result.stderr,
+                    )
+                finally:
+                    payload.write_bytes(original)
+
+    def test_installed_update_hook_rejects_missing_current_initramfs_signature(self) -> None:
+        installed_root, _, _, paths = self.create_signed_installed_root()
+        signature = Path(str(paths["boot/aura-initramfs-current.cpio.gz"]) + ".sig")
+        signature.unlink()
+        result = self.run_secure_menu_validation(installed_root)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("signed current initramfs alias or detached signature is missing", result.stderr)
 
     def test_container_toolchain_pins_matching_grub_214_tools_and_modules(self) -> None:
         helper = (ROOT / "scripts/build-grub-image-in-container.sh").read_text(encoding="utf-8")
