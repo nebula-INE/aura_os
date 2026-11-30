@@ -13,7 +13,7 @@ MODULES = (
     "part_gpt", "ext2", "search", "search_label", "search_fs_uuid",
     "probe", "normal", "linux", "gzio", "pgp", "gcry_rsa",
     "gcry_sha1", "gcry_sha256",
-    "echo", "test", "regexp", "halt", "reboot",
+    "configfile", "echo", "test", "regexp", "halt", "reboot",
 )
 
 
@@ -166,22 +166,38 @@ exit 0
             text=True, timeout=45,
         )
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        config = config_capture.read_text(encoding="utf-8")
-        self.assertIn("set check_signatures=enforce", config)
-        self.assertIn("menuentry 'Aura OS (current)'", config)
-        self.assertIn("menuentry 'Aura OS (fallback)'", config)
-        self.assertIn("systemd.unit=aura-recovery.target", config)
-        self.assertNotIn("password_pbkdf2", config)
-        self.assertIn("--unrestricted", config)
-        self.assertIn("probe --set=root_uuid --fs-uuid", config)
-        self.assertNotIn("grubenv", config)
+        embedded = config_capture.read_text(encoding="utf-8")
+        self.assertIn("set check_signatures=enforce", embedded)
+        self.assertIn("search --no-floppy --label AURA_ROOTFS --set=root", embedded)
+        self.assertIn("configfile /boot/grub/aura-grub.cfg", embedded)
+        self.assertNotIn("menuentry", embedded)
+
+        menu_path = output_dir / "aura-grub.cfg"
+        menu = menu_path.read_text(encoding="utf-8")
+        self.assertIn("menuentry 'Aura OS (current)'", menu)
+        self.assertIn("menuentry 'Aura OS (fallback)'", menu)
+        self.assertIn("systemd.unit=aura-recovery.target", menu)
+        self.assertNotIn("password_pbkdf2", menu)
+        self.assertIn("--unrestricted", menu)
+        self.assertIn("probe --set=root_uuid --fs-uuid", menu)
+        self.assertNotIn("grubenv", menu)
+        subprocess.run(
+            ["gpgv", "--keyring", str(output_dir / "grub-trusted-key.gpg"),
+             str(menu_path) + ".sig", str(menu_path)],
+            check=True, capture_output=True, timeout=15,
+        )
         args = args_capture.read_text(encoding="utf-8")
         self.assertIn("pgp", args)
         self.assertIn("gcry_rsa", args)
         self.assertIn("gcry_sha256", args)
+        self.assertIn("configfile", args)
         self.assertIn("--disable-cli", args)
         self.assertEqual(
             (self.root / "captured-pubkey.gpg").read_bytes(),
+            public_key.read_bytes(),
+        )
+        self.assertEqual(
+            (output_dir / "grub-trusted-key.gpg").read_bytes(),
             public_key.read_bytes(),
         )
         signed = output_dir / "BOOTX64.EFI"
@@ -196,6 +212,7 @@ exit 0
         self.assertIn('"grub2-common=$GRUB_VERSION"', helper)
         self.assertIn('"grub-efi-amd64-bin=$GRUB_VERSION"', helper)
         self.assertIn('"grub-efi-arm64-bin:arm64=$GRUB_VERSION"', helper)
+        self.assertIn("configfile", helper)
         self.assertIn('grep -Fq -- "--disable-cli"', helper)
         self.assertIn('--disable-cli', helper)
         self.assertIn('--disable-shim-lock', helper)

@@ -61,14 +61,16 @@ mkdir -p "$OUTPUT_DIR"
 WORK_DIR="$(mktemp -d "${TMPDIR:-/tmp}/aura-signed-grub.XXXXXX")"
 cleanup() { rm -rf "$WORK_DIR"; }
 trap cleanup EXIT HUP INT TERM
-CONFIG_FILE="$WORK_DIR/grub.cfg"
+EMBEDDED_CONFIG_FILE="$WORK_DIR/grub.cfg"
+MENU_CONFIG_FILE="$OUTPUT_DIR/aura-grub.cfg"
 UNSIGNED_EFI="$WORK_DIR/$EFI_FILENAME"
 SIGNED_EFI="$OUTPUT_DIR/$EFI_FILENAME"
-
-cat > "$CONFIG_FILE" <<GRUB
-# Embedded in the firmware-signed Aura GRUB EFI image.
-# --pubkey enables signature enforcement before this configuration executes.
+cat > "$EMBEDDED_CONFIG_FILE" <<'GRUB'
 set check_signatures=enforce
+search --no-floppy --label AURA_ROOTFS --set=root
+configfile /boot/grub/aura-grub.cfg
+GRUB
+cat > "$MENU_CONFIG_FILE" <<GRUB
 set timeout=5
 set default=0
 menuentry 'Aura OS (current)' --unrestricted {
@@ -77,40 +79,45 @@ menuentry 'Aura OS (current)' --unrestricted {
     linux /boot/vmlinuz-aura-current root=UUID=\$root_uuid $KERNEL_CMDLINE
 GRUB
 if [[ "$TARGET_ARCH" != "riscv64" ]]; then
-  printf '    initrd /boot/aura-initramfs-current.cpio.gz\n' >> "$CONFIG_FILE"
+  printf '    initrd /boot/aura-initramfs-current.cpio.gz\n' >> "$MENU_CONFIG_FILE"
 fi
-cat >> "$CONFIG_FILE" <<'GRUB'
+cat >> "$MENU_CONFIG_FILE" <<'GRUB'
 }
 menuentry 'Aura OS (current, Recovery Mode)' --unrestricted {
     search --no-floppy --label AURA_ROOTFS --set=root
     probe --set=root_uuid --fs-uuid ($root)
 GRUB
-printf '    linux /boot/vmlinuz-aura-current root=UUID=$root_uuid %s systemd.unit=aura-recovery.target\n' "$KERNEL_CMDLINE" >> "$CONFIG_FILE"
+printf '    linux /boot/vmlinuz-aura-current root=UUID=$root_uuid %s systemd.unit=aura-recovery.target\n' "$KERNEL_CMDLINE" >> "$MENU_CONFIG_FILE"
 if [[ "$TARGET_ARCH" != "riscv64" ]]; then
-  printf '    initrd /boot/aura-initramfs-current.cpio.gz\n' >> "$CONFIG_FILE"
+  printf '    initrd /boot/aura-initramfs-current.cpio.gz\n' >> "$MENU_CONFIG_FILE"
 fi
-cat >> "$CONFIG_FILE" <<'GRUB'
+cat >> "$MENU_CONFIG_FILE" <<'GRUB'
 }
 menuentry 'Aura OS (fallback)' --unrestricted {
     search --no-floppy --label AURA_ROOTFS --set=root
     probe --set=root_uuid --fs-uuid ($root)
 GRUB
-printf '    linux /boot/vmlinuz-aura-fallback root=UUID=$root_uuid %s\n' "$KERNEL_CMDLINE" >> "$CONFIG_FILE"
+printf '    linux /boot/vmlinuz-aura-fallback root=UUID=$root_uuid %s\n' "$KERNEL_CMDLINE" >> "$MENU_CONFIG_FILE"
 if [[ "$TARGET_ARCH" != "riscv64" ]]; then
-  printf '    initrd /boot/aura-initramfs-fallback.cpio.gz\n' >> "$CONFIG_FILE"
+  printf '    initrd /boot/aura-initramfs-fallback.cpio.gz\n' >> "$MENU_CONFIG_FILE"
 fi
-cat >> "$CONFIG_FILE" <<'GRUB'
+cat >> "$MENU_CONFIG_FILE" <<'GRUB'
 }
 menuentry 'Aura OS (fallback, Recovery Mode)' --unrestricted {
     search --no-floppy --label AURA_ROOTFS --set=root
     probe --set=root_uuid --fs-uuid ($root)
 GRUB
-printf '    linux /boot/vmlinuz-aura-fallback root=UUID=$root_uuid %s systemd.unit=aura-recovery.target\n' "$KERNEL_CMDLINE" >> "$CONFIG_FILE"
+printf '    linux /boot/vmlinuz-aura-fallback root=UUID=$root_uuid %s systemd.unit=aura-recovery.target\n' "$KERNEL_CMDLINE" >> "$MENU_CONFIG_FILE"
 if [[ "$TARGET_ARCH" != "riscv64" ]]; then
-  printf '    initrd /boot/aura-initramfs-fallback.cpio.gz\n' >> "$CONFIG_FILE"
+  printf '    initrd /boot/aura-initramfs-fallback.cpio.gz\n' >> "$MENU_CONFIG_FILE"
 fi
-printf '}\n' >> "$CONFIG_FILE"
-chmod 0600 "$CONFIG_FILE"
+printf '}\n' >> "$MENU_CONFIG_FILE"
+chmod 0600 "$EMBEDDED_CONFIG_FILE" "$MENU_CONFIG_FILE"
+gpg --batch --homedir "$GRUB_SIGNING_HOME" --local-user "$GRUB_SIGNING_KEY_ID" \
+  --digest-algo SHA256 --detach-sign --output "$MENU_CONFIG_FILE.sig" "$MENU_CONFIG_FILE"
+gpgv --keyring "$GRUB_PUBLIC_KEY_FILE" "$MENU_CONFIG_FILE.sig" "$MENU_CONFIG_FILE" >/dev/null
+cp "$GRUB_PUBLIC_KEY_FILE" "$OUTPUT_DIR/grub-trusted-key.gpg"
+chmod 0644 "$MENU_CONFIG_FILE" "$MENU_CONFIG_FILE.sig" "$OUTPUT_DIR/grub-trusted-key.gpg"
 
 cp "$GRUB_PUBLIC_KEY_FILE" "$WORK_DIR/grub-trusted-key.gpg"
 MODULES=(
@@ -127,6 +134,7 @@ MODULES=(
   gcry_rsa
   gcry_sha1
   gcry_sha256
+  configfile
   echo
   test
   regexp
@@ -154,7 +162,7 @@ if [[ -n "${AURA_GRUB_MKIMAGE_BIN:-}" ]]; then
     --output "$UNSIGNED_EFI" \
     --prefix /boot/grub \
     --pubkey "$WORK_DIR/grub-trusted-key.gpg" \
-    --config "$CONFIG_FILE" \
+    --config "$EMBEDDED_CONFIG_FILE" \
     --compression auto \
     --disable-cli \
     --disable-shim-lock \
@@ -177,11 +185,13 @@ sbverify --cert "$UEFI_CERT_FILE" "$SIGNED_EFI"
   printf 'Architecture: %s\n' "$TARGET_ARCH"
   printf 'EFI loader: %s\n' "$EFI_FILENAME"
   printf 'Firmware signature: UEFI Authenticode / RSA-SHA256\n'
-  printf 'GRUB file verification: GPG detached signatures, enforced in core.img via --pubkey\n'
+  printf 'GRUB file verification: mandatory GPG detached signatures enforced in core.img via --pubkey\n'
   printf 'GRUB verification key fingerprint: %s\n' "$GRUB_SIGNING_KEY_ID"
   printf 'GRUB toolchain: Debian unstable GRUB %s (version-pinned packages)\n' "$GRUB_TOOLCHAIN_VERSION"
-  printf 'Embedded configuration: %s\n' "$CONFIG_FILE"
-  printf 'External GRUB modules: none required by the embedded boot menu\n'
+  printf 'Embedded bootstrap: %s\n' "$EMBEDDED_CONFIG_FILE"
+  printf 'Signed external menu: %s\n' "$MENU_CONFIG_FILE"
+  printf 'Signed external menu signature: %s\n' "$MENU_CONFIG_FILE.sig"
+  printf 'GRUB configfile module: embedded\n'
   printf 'Console access: disabled; command-line access, menu editing, and rescue mode are disabled\n'
   printf 'EFI image: %s\n' "$SIGNED_EFI"
   printf 'EFI image SHA-256: '

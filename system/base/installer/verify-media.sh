@@ -45,7 +45,7 @@ esac
 
 # The signed manifest is limited to the four core installer assets.
 # Secure Boot media adds the certificate and fingerprint, plus the signed
-# installed GRUB EFI payload on x86-64 and AArch64.
+# installed GRUB EFI image, menu, and menu signature on x86-64/AArch64.
 # Reject unexpected paths and duplicate entries even with a valid signature.
 awk -v rootfs="rootfs/aura-base-$ARCH.tar.gz" \
     -v kernel="boot/aura-kernel-image-$ARCH.deb" \
@@ -54,6 +54,8 @@ awk -v rootfs="rootfs/aura-base-$ARCH.tar.gz" \
     -v secureboot_cert="secureboot/aura-uefi-db.cer" \
     -v secureboot_fingerprint="secureboot/aura-uefi-db.fingerprint" \
     -v secureboot_grub="boot/aura-grub-$ARCH.efi" \
+    -v secureboot_menu="boot/aura-grub-$ARCH.cfg" \
+    -v secureboot_menu_signature="boot/aura-grub-$ARCH.cfg.sig" \
     -v secureboot_expected="$SECUREBOOT_PRESENT" \
     -v secureboot_grub_expected="$SECUREBOOT_GRUB_EXPECTED" '
     NF != 2 || length($1) != 64 || $1 !~ /^[[:xdigit:]]+$/ { invalid = 1; next }
@@ -64,17 +66,22 @@ awk -v rootfs="rootfs/aura-base-$ARCH.tar.gz" \
     $2 == secureboot_cert { seen_secureboot_cert++; next }
     $2 == secureboot_fingerprint { seen_secureboot_fingerprint++; next }
     $2 == secureboot_grub { seen_secureboot_grub++; next }
+    $2 == secureboot_menu { seen_secureboot_menu++; next }
+    $2 == secureboot_menu_signature { seen_secureboot_menu_signature++; next }
     { invalid = 1 }
     END {
-        expected_entries = (secureboot_expected == 1 ? 6 : 4) + secureboot_grub_expected
+        expected_entries = (secureboot_expected == 1 ? 6 : 4) + (3 * secureboot_grub_expected)
         if (invalid || NR != expected_entries || seen_rootfs != 1 || seen_kernel != 1 ||
             seen_meta != 1 || seen_esp != 1 ||
             (secureboot_expected == 1 &&
              (seen_secureboot_cert != 1 || seen_secureboot_fingerprint != 1)) ||
             (secureboot_expected != 1 &&
              (seen_secureboot_cert || seen_secureboot_fingerprint)) ||
-            (secureboot_grub_expected == 1 && seen_secureboot_grub != 1) ||
-            (secureboot_grub_expected != 1 && seen_secureboot_grub)) {
+            (secureboot_grub_expected == 1 &&
+             (seen_secureboot_grub != 1 || seen_secureboot_menu != 1 ||
+              seen_secureboot_menu_signature != 1)) ||
+            (secureboot_grub_expected != 1 &&
+             (seen_secureboot_grub || seen_secureboot_menu || seen_secureboot_menu_signature))) {
             exit 1
         }
     }

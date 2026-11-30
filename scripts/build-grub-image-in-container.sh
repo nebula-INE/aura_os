@@ -63,7 +63,7 @@ docker run --pull=missing --rm --platform linux/amd64 \
       echo "error: GRUB module directory is missing: $MODULE_DIR" >&2
       exit 1
     }
-    modules="part_gpt ext2 search search_label search_fs_uuid probe normal linux gzio pgp gcry_rsa gcry_sha1 gcry_sha256 echo test regexp halt reboot"
+    modules="part_gpt ext2 search search_label search_fs_uuid probe normal configfile linux gzio pgp gcry_rsa gcry_sha1 gcry_sha256 echo test regexp halt reboot"
     for module in $modules; do
       [ -s "$MODULE_DIR/$module.mod" ] || {
         echo "error: GRUB module missing for $TARGET_ARCH: $module.mod" >&2

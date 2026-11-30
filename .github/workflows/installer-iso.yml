@@ -398,6 +398,7 @@ jobs:
             build/kernel/source-verification.txt
             build/kernel-installed/${{ matrix.target_arch }}/*
             build/kernel-packages/${{ matrix.target_arch }}/*.deb
+            build/grub-secureboot/${{ matrix.target_arch }}/*
             build/qemu-installer/*.log
             build/qemu-installer/*.sfdisk
             build/qemu-installer/*secureboot-vars.txt

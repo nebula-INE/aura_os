@@ -316,8 +316,14 @@ fi
 if [ "$SECURE_BOOT_MEDIA" -eq 1 ] &&
    { [ "$ARCH" = x86_64 ] || [ "$ARCH" = aarch64 ]; }; then
     SIGNED_GRUB_IMAGE="$MEDIA_ROOT/boot/aura-grub-$ARCH.efi"
+    SIGNED_GRUB_CONFIG="$MEDIA_ROOT/boot/aura-grub-$ARCH.cfg"
     [ -s "$SIGNED_GRUB_IMAGE" ] || fail "signed installed GRUB image is missing for $ARCH."
+    [ -s "$SIGNED_GRUB_CONFIG" ] && [ -s "$SIGNED_GRUB_CONFIG.sig" ] ||
+        fail "signed installed GRUB menu or detached signature is missing for $ARCH."
     install -m 0644 "$SIGNED_GRUB_IMAGE" "$EFI_DIR/$EFI_LOADER"
+    mkdir -p "$ROOT_MNT/boot/grub"
+    install -m 0644 "$SIGNED_GRUB_CONFIG" "$ROOT_MNT/boot/grub/aura-grub.cfg"
+    install -m 0644 "$SIGNED_GRUB_CONFIG.sig" "$ROOT_MNT/boot/grub/aura-grub.cfg.sig"
     : > "$ROOT_MNT/etc/aura-kernel/secureboot"
     chmod 0644 "$ROOT_MNT/etc/aura-kernel/secureboot"
 else

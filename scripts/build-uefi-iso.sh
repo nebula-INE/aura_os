@@ -55,16 +55,22 @@ case "$AURA_SECURE_BOOT" in
     SECURE_BOOT_CERT_FILE="$ROOT_DIR/build/kernel-efi-iso/$TARGET_ARCH/aura-uefi-db.cer"
     SECURE_BOOT_FINGERPRINT_FILE="$ROOT_DIR/build/kernel-efi-iso/$TARGET_ARCH/aura-uefi-db.fingerprint"
     GRUB_EFI_IMAGE=""
+    GRUB_MENU_CONFIG_FILE=""
+    GRUB_MENU_CONFIG_SIGNATURE_FILE=""
     # The installed GRUB chain is required only by installable media. The
     # standalone boot-validation ISO launches its signed EFI-stub kernel
     # directly and must remain independent of the installed-system GRUB image.
     if [[ "$AURA_INSTALLER_MODE" == "1" ]]; then
       if [[ "$TARGET_ARCH" == "x86_64" || "$TARGET_ARCH" == "aarch64" ]]; then
         GRUB_EFI_IMAGE="$ROOT_DIR/build/grub-secureboot/$TARGET_ARCH/$EFI_FILENAME"
-        [[ -s "$GRUB_EFI_IMAGE" ]] || {
-          echo "error: signed installed GRUB image is missing: $GRUB_EFI_IMAGE" >&2
-          exit 1
-        }
+        GRUB_MENU_CONFIG_FILE="$ROOT_DIR/build/grub-secureboot/$TARGET_ARCH/aura-grub.cfg"
+        GRUB_MENU_CONFIG_SIGNATURE_FILE="$GRUB_MENU_CONFIG_FILE.sig"
+        for grub_input in "$GRUB_EFI_IMAGE" "$GRUB_MENU_CONFIG_FILE" "$GRUB_MENU_CONFIG_SIGNATURE_FILE"; do
+          [[ -s "$grub_input" ]] || {
+            echo "error: signed installed GRUB payload is missing: $grub_input" >&2
+            exit 1
+          }
+        done
       fi
     fi
     for secure_boot_input in "$KERNEL_IMAGE" "$SECURE_BOOT_CERT_FILE" "$SECURE_BOOT_FINGERPRINT_FILE"; do
@@ -138,6 +144,8 @@ if [[ "$AURA_SECURE_BOOT" == "1" ]]; then
 fi
 if [[ "$AURA_SECURE_BOOT" == "1" && -n "${GRUB_EFI_IMAGE:-}" ]]; then
   cp "$GRUB_EFI_IMAGE" "$STAGING_DIR/boot/aura-grub-$TARGET_ARCH.efi"
+  cp "$GRUB_MENU_CONFIG_FILE" "$STAGING_DIR/boot/aura-grub-$TARGET_ARCH.cfg"
+  cp "$GRUB_MENU_CONFIG_SIGNATURE_FILE" "$STAGING_DIR/boot/aura-grub-$TARGET_ARCH.cfg.sig"
 fi
 if [[ "$AURA_INSTALLER_MODE" == "1" ]]; then
   mkdir -p "$STAGING_DIR/rootfs"
@@ -169,7 +177,10 @@ if [[ "$AURA_INSTALLER_MODE" == "1" ]]; then
       "boot/aura-kernel-$TARGET_ARCH.deb" \
       "boot/efi.img" > aura-payloads.sha256
   if [[ "$AURA_SECURE_BOOT" == "1" && -n "${GRUB_EFI_IMAGE:-}" ]]; then
-    (cd "$STAGING_DIR" && sha256sum "boot/aura-grub-$TARGET_ARCH.efi" >> aura-payloads.sha256)
+    (cd "$STAGING_DIR" && sha256sum \
+      "boot/aura-grub-$TARGET_ARCH.efi" \
+      "boot/aura-grub-$TARGET_ARCH.cfg" \
+      "boot/aura-grub-$TARGET_ARCH.cfg.sig" >> aura-payloads.sha256)
   fi
   )
   if [[ "$AURA_SECURE_BOOT" == "1" ]]; then
@@ -212,8 +223,10 @@ The EFI-stub installer image is Authenticode-signed. The authorized
 certificate is at secureboot/aura-uefi-db.cer; compare its SHA-256 fingerprint
 with an independently trusted release channel before enrolling it into UEFI db.
 For x86-64 and AArch64, the installer also carries a firmware-signed GRUB
-image with an embedded OpenPGP trust key and signature enforcement. The
-versioned installed kernel and external initramfs are signed for GRUB.
+image with an embedded OpenPGP trust key and signature enforcement. Its
+embedded bootstrap loads a separately GPG-signed menu from
+/boot/grub/aura-grub.cfg. The versioned installed kernel and external
+initramfs are also signed for GRUB.
 The RISC-V installed GRUB chain is not included in this milestone.
 Firmware-on validation with enrolled owner keys is not yet complete, so
 disable Secure Boot after installation on every architecture.
