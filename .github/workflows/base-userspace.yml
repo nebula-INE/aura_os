@@ -15,6 +15,11 @@ on:
       - "tests/test_base_rootfs.py"
       - "tests/test_aura_firstboot.py"
       - "tests/test_aura_diagnose.py"
+      - "hardware/compatibility-matrix.json"
+      - "scripts/validate-hardware-compatibility.py"
+      - "tests/test_hardware_compatibility.py"
+      - "docs/hardware-compatibility.md"
+      - ".github/workflows/hardware-compatibility.yml"
       - ".github/workflows/base-userspace.yml"
   pull_request:
     paths:
@@ -30,6 +35,11 @@ on:
       - "tests/test_base_rootfs.py"
       - "tests/test_aura_firstboot.py"
       - "tests/test_aura_diagnose.py"
+      - "hardware/compatibility-matrix.json"
+      - "scripts/validate-hardware-compatibility.py"
+      - "tests/test_hardware_compatibility.py"
+      - "docs/hardware-compatibility.md"
+      - ".github/workflows/hardware-compatibility.yml"
       - ".github/workflows/base-userspace.yml"
   workflow_dispatch:
 
@@ -74,6 +84,9 @@ jobs:
           python3 -m unittest discover -s tests -p 'test_aura_firstboot.py' -v
           python3 -m unittest discover -s tests -p 'test_aura_diagnose.py' -v
           python3 -m unittest discover -s tests -p 'test_desktop_profile.py' -v
+          python3 -m py_compile scripts/validate-hardware-compatibility.py
+          python3 scripts/validate-hardware-compatibility.py
+          python3 -m unittest discover -s tests -p 'test_hardware_compatibility.py' -v
 
       - name: Install Debian bootstrap and foreign architecture emulation tools
         run: |
