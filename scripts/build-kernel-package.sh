@@ -48,7 +48,7 @@ case "$MODULES_ENABLED" in
 esac
 
 SECURE_BOOT_REPORT="$KERNEL_IMAGE.secureboot.txt"
-MODULE_SIGNATURE_REPORT="${MODULE_SIGNATURE_REPORT:-$OUTPUT_DIR/modules-signatures.txt}"
+MODULE_SIGNATURE_REPORT="${MODULE_SIGNATURE_REPORT:-$ROOT_DIR/build/kernel-installed/$TARGET_ARCH/modules-signatures.txt}"
 SECURE_BOOT_CERT_DER_FILE="${AURA_UEFI_SECURE_BOOT_CERT_DER_FILE:-}"
 SECURE_BOOT_CERT_SHA256="${AURA_UEFI_SECURE_BOOT_CERT_SHA256:-}"
 SECURE_BOOT_FINGERPRINT=""
@@ -87,7 +87,7 @@ case "$AURA_SECURE_BOOT" in
       exit 1
     }
     if [[ "$MODULES_ENABLED" == "1" ]]; then
-      module_files="$(find "$MODULES_ROOT/lib/modules/$KERNEL_RELEASE" -type f \\( -name '*.ko' -o -name '*.ko.xz' -o -name '*.ko.zst' -o -name '*.ko.gz' \\) | wc -l | tr -d '[:space:]')"
+      module_files="$(find "$MODULES_ROOT/lib/modules/$KERNEL_RELEASE" -type f \( -name '*.ko' -o -name '*.ko.xz' -o -name '*.ko.zst' -o -name '*.ko.gz' \) | wc -l | tr -d '[:space:]')"
     else
       module_files=0
     fi
