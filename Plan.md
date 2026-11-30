@@ -140,11 +140,13 @@ A custom kernel is out of initial scope. Reconsidering that decision would requi
 - [ ] Add backup verification/restore workflows and explicit backup-first repair workflows for damaged filesystems, bootloader recreation, encryption recovery, and credential recovery.
 - [x] Add the initial wired network/time baseline: systemd-networkd DHCP and IPv6 RA, systemd-resolved DNS stub, and systemd-timesyncd with DHCP NTP plus Debian fallback.
 - [x] Validate DHCPv4 addressing, default route, IPv6 link-local addressing, DNS resolution, and timesyncd service activation on x86-64, AArch64, and RV64GC (CI run 44646382671). Actual NTP synchronization accuracy/time offset is not yet asserted.
-- [x] Choose APT/dpkg-managed, versioned Aura kernel packages as the installed-kernel update policy (ADR 0016); package builder, signed repository, and rollback implementation remain pending.
-- [ ] Build architecture-native `aura-kernel` Debian packages with matched kernel/initramfs payloads and GRUB maintainer hooks.
-- [ ] Publish the kernel packages through a signed APT repository.
-- [ ] Keep a previous known-good kernel/GRUB entry until the new version passes a post-update boot check; test rollback on all three architectures.
-- [ ] Add architecture-independent integration tests.
+- [x] Choose APT/dpkg-managed, versioned Aura kernel packages as the installed-kernel update policy (ADR 0016).
+- [x] Build architecture-native `aura-kernel` Debian image/meta packages with matching kernel/initramfs payloads, optional module trees, and GRUB maintainer hooks.
+- [x] Add a signed Debian APT repository builder with architecture-filtered Packages indexes, Release/InRelease/Release.gpg, fingerprint pinning, and a dedicated client `Signed-By` keyring.
+- [x] Add a tag-gated GitHub Pages publication workflow that preserves the cumulative repository. First production publication remains gated on the APT signing Secret/Variables and GitHub Pages setup.
+- [x] Retain known-good kernel versions and post-boot confirmation. The non-Secure-Boot path has a QEMU one-shot failed-candidate rollback test on RV64GC; installed Secure Boot uses signed manual fallback selection and intentionally does not rely on mutable grubenv (ADR 0023).
+- [x] Add package, repository signature, architecture index, local APT update, rootfs source-pinning, and QEMU console-normalization regression tests.
+- [ ] Complete failure-injection coverage for the signed Secure Boot manual-fallback path on x86-64/AArch64, then verify a real signed-repository kernel update before enabling the first production release.
 
 **Exit criteria:** core system workflows behave consistently across all three targets.
 
