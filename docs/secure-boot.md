@@ -2,14 +2,19 @@
 
 ## Current scope
 
-Aura's current Secure Boot work signs the EFI-stub image that UEFI firmware
-launches from the install/bring-up medium. The image is signed using
-UEFI Authenticode (RSA/SHA-256), and CI verifies the signature with the exact
+Aura's Secure Boot build now signs both the EFI-stub install-media image
+and the versioned EFI-stub kernel shipped in the installed kernel package.
+Both use UEFI Authenticode (RSA/SHA-256), and CI verifies them with the exact
 X.509 certificate used by sbsign.
 
-This is a signing foundation, **not yet end-to-end Secure Boot for an
-installed Aura OS**. The installed GRUB loader, installed kernel and
-kernel-module verification chain are not all covered by this milestone.
+The installed kernel build also signs its loadable modules with that identity,
+embeds the corresponding public certificate in the kernel, and enables strict
+module-signature enforcement. CI checks the signer, PKCS#7 signature format,
+SHA-256 algorithm, and certificate fingerprint for every packaged module.
+
+This is still **not end-to-end Secure Boot for an installed Aura OS**. The
+installed GRUB loader and its verification policy, the external initramfs,
+and the firmware-to-kernel handoff are not yet authenticated as one chain.
 Do not treat this preview as production Secure Boot support or assume that
 Secure Boot can remain enabled after installing the OS.
 
@@ -34,6 +39,21 @@ missing or mismatched.
 For a release, obtain the certificate and expected SHA-256 fingerprint
 through independently trusted release channels. A certificate included
 inside the ISO cannot authenticate that same ISO by itself.
+
+## Installed kernel and module signatures
+
+The installable-media CI build signs the versioned installed EFI-stub kernel
+and signs loadable kernel modules using the same dedicated UEFI identity.
+The module-signing certificate is embedded in the built kernel; the package
+also carries the public DER certificate and reports for signature inspection.
+The private key is a CI/release build input and is not copied into the package
+or ISO.
+
+Because the installed GRUB executable and the policy that verifies the
+kernel/initramfs are not yet part of a verified chain, this does not permit
+Secure Boot to stay enabled after installation. The build currently enables
+strict module-signature enforcement even when firmware Secure Boot is off;
+unsigned third-party modules will therefore not load. See ADR 0022.
 
 ## Firmware enrollment for the media preview
 

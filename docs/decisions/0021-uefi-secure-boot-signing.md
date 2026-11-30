@@ -1,6 +1,6 @@
 # ADR 0021: UEFI Secure Boot signing foundation
 
-- **Status:** Accepted for the boot-media signing milestone; installed-system enforcement remains open
+- **Status:** Boot-media and installed-kernel/module signing stages implemented; complete installed-system enforcement remains open
 - **Date:** 2026-11-28
 - **Scope:** Authenticode signing and verification of Aura's directly launched EFI-stub boot images
 
@@ -57,8 +57,9 @@ are tested with enrolled keys.
 1. Choose an installed-system chain (for example, a maintained shim/GRUB
    chain or an owner-signed GRUB with mandatory verification of every loaded
    kernel).
-2. Sign and validate the GRUB loader, installed kernels, and any boot-critical
-   EFI applications with the enrolled owner key.
+2. Sign and validate the installed GRUB loader and any boot-critical EFI
+   applications, then enforce signatures on the kernel and external initramfs.
+   The installed kernel and module signing stage is tracked in ADR 0022.
 3. Add Secure Boot firmware tests with owner keys enrolled for x86-64 and
    AArch64, then validate RISC-V firmware separately.
 4. Test updates, kernel rollback, recovery, key rotation, revocation, and

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import os
 import subprocess
 import tempfile
@@ -36,7 +37,7 @@ class KernelPackageBuildTests(unittest.TestCase):
     def tearDown(self) -> None:
         self.temp.cleanup()
 
-    def build(self, architecture: str) -> tuple[Path, Path]:
+    def build(self, architecture: str, extra_env: dict[str, str] | None = None) -> tuple[Path, Path]:
         env = os.environ.copy()
         env.update(
             {
@@ -49,6 +50,8 @@ class KernelPackageBuildTests(unittest.TestCase):
                 "MODULES_ENABLED_FILE": str(self.modules_enabled),
             }
         )
+        if extra_env:
+            env.update(extra_env)
         subprocess.run(
             ["bash", str(BUILDER)],
             cwd=ROOT,
@@ -81,6 +84,55 @@ class KernelPackageBuildTests(unittest.TestCase):
         ).read_text(encoding="utf-8")
         self.assertIn("AURA_KERNEL_MODULES=0", config)
         self.assertFalse((extracted / "lib/modules").exists())
+
+    def test_secure_boot_package_contains_signed_kernel_and_module_provenance(self) -> None:
+        certificate_der = self.root / "aura-uefi-db.cer"
+        certificate_der.write_bytes(b"test DER certificate")
+        fingerprint = hashlib.sha256(certificate_der.read_bytes()).hexdigest().upper()
+        kernel_report = Path(str(self.kernel) + ".secureboot.txt")
+        kernel_report.write_text(
+            f"Certificate DER SHA-256: {fingerprint}\n"
+            "Verification: sbverify --cert passed\n",
+            encoding="ascii",
+        )
+        module_report = self.root / "modules-signatures.txt"
+        module_report.write_text(
+            f"Certificate DER SHA-256: {fingerprint}\n"
+            "Signed modules: 1\n"
+            "Module: kernel/test-driver.ko | signer=Aura test | signature=PKCS#7 | hash=sha256\n",
+            encoding="ascii",
+        )
+        image, _meta = self.build(
+            "x86_64",
+            {
+                "AURA_SECURE_BOOT": "1",
+                "AURA_UEFI_SECURE_BOOT_CERT_DER_FILE": str(certificate_der),
+                "AURA_UEFI_SECURE_BOOT_CERT_SHA256": fingerprint,
+                "MODULE_SIGNATURE_REPORT": str(module_report),
+            },
+        )
+        extracted = self.root / "extract-secureboot"
+        extracted.mkdir()
+        subprocess.run(
+            ["dpkg-deb", "--extract", str(image), str(extracted)],
+            check=True,
+            capture_output=True,
+            timeout=15,
+        )
+        share = extracted / "usr/share/aura-kernel"
+        config = (share / f"{KERNEL_VERSION}.secureboot.conf").read_text(encoding="ascii")
+        self.assertIn("AURA_SECURE_BOOT_KERNEL=1", config)
+        self.assertIn("AURA_SECURE_BOOT_MODULES=1", config)
+        self.assertIn(f"AURA_SECURE_BOOT_CERT_SHA256={fingerprint}", config)
+        self.assertEqual(
+            (share / "secureboot/aura-uefi-db.cer").read_bytes(),
+            certificate_der.read_bytes(),
+        )
+        self.assertTrue((share / f"{KERNEL_VERSION}.secureboot.txt").is_file())
+        self.assertIn(
+            "Signed modules: 1",
+            (share / f"{KERNEL_VERSION}.modules-signatures.txt").read_text(encoding="ascii"),
+        )
 
     def field(self, package: Path, name: str) -> str:
         return subprocess.run(
