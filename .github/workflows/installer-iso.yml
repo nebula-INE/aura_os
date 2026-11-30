@@ -20,6 +20,7 @@ on:
       - "scripts/build-kernel-package.sh"
       - "scripts/build-kernel-efi-iso.sh"
       - "docs/decisions/0021-uefi-secure-boot-signing.md"
+      - "docs/decisions/0022-installed-kernel-secure-boot.md"
       - "docs/secure-boot.md"
       - "tests/test_secure_boot.py"
       - "scripts/sign-efi-image.sh"
