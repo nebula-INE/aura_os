@@ -124,7 +124,7 @@ esac
             '      if [[ "$TARGET_ARCH" == "x86_64" || "$TARGET_ARCH" == "aarch64" ]]; then',
             builder,
         )
-        self.assertIn('error: signed installed GRUB image is missing:', builder)
+        self.assertIn('error: signed installed GRUB payload is missing:', builder)
         self.assertIn(
             '"grub_openpgp_fingerprint": (grub_fingerprint or None) if grub_signed else None,',
             builder,
