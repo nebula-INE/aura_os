@@ -2,7 +2,7 @@
 
 > Status: Active bring-up
 > Project: aura_os
-> Last updated: 2026-11-30
+> Last updated: 2026-12-01
 
 ## 1. Vision
 
@@ -150,7 +150,7 @@ A custom kernel is out of initial scope. Reconsidering that decision would requi
 
 ### Phase 3 — Hardware enablement
 
-- [ ] Maintain a hardware compatibility matrix per architecture.
+- [x] Maintain a machine-readable hardware compatibility matrix for x86-64, AArch64, and RV64GC, with QEMU evidence and explicit physical-device gaps (`hardware/compatibility-matrix.json`; `docs/hardware-compatibility.md`). This completes support-status tracking only; physical reference-device validation remains open.
 - [ ] Validate storage, USB/input, display, networking, audio, and power by priority.
 - [x] Add optional desktop Wi-Fi management with iwd/iwctl, regulatory data, and systemd-networkd DHCP on x86-64, AArch64, and RV64GC build profiles; physical radio/firmware validation remains pending.
 - [ ] Prefer upstream Linux drivers when using Linux.
