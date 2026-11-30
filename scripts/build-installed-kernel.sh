@@ -10,6 +10,11 @@ OUT_DIR="$ROOT_DIR/build/kernel-installed-build/$TARGET_ARCH"
 OUTPUT_DIR="$ROOT_DIR/build/kernel-installed/$TARGET_ARCH"
 INITRAMFS_ROOTFS="$ROOT_DIR/build/initramfs/rootfs"
 JOBS="${JOBS:-$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 2)}"
+AURA_SECURE_BOOT="${AURA_SECURE_BOOT:-0}"
+UEFI_PRIVATE_KEY_FILE="${AURA_UEFI_SECURE_BOOT_PRIVATE_KEY_FILE:-}"
+UEFI_CERT_FILE="${AURA_UEFI_SECURE_BOOT_CERT_FILE:-}"
+UEFI_CERT_DER_FILE="${AURA_UEFI_SECURE_BOOT_CERT_DER_FILE:-}"
+UEFI_CERT_SHA256="${AURA_UEFI_SECURE_BOOT_CERT_SHA256:-}"
 
 case "$TARGET_ARCH" in
   x86_64)
@@ -57,6 +62,52 @@ done
 mkdir -p "$OUT_DIR" "$OUTPUT_DIR"
 cp "$BASE_OUT_DIR/.config" "$OUT_DIR/.config"
 
+MODULES_CONFIGURED=0
+if grep -qx 'CONFIG_MODULES=y' "$OUT_DIR/.config"; then
+  MODULES_CONFIGURED=1
+fi
+SECURE_BOOT_WORK_DIR=""
+case "$AURA_SECURE_BOOT" in
+  0) ;;
+  1)
+    for input_file in "$UEFI_PRIVATE_KEY_FILE" "$UEFI_CERT_FILE" "$UEFI_CERT_DER_FILE"; do
+      [[ -s "$input_file" ]] || {
+        echo "error: installed-kernel Secure Boot input is missing: ${input_file:-unset}" >&2
+        exit 1
+      }
+    done
+    for command_name in openssl cmp sha256sum; do
+      command -v "$command_name" >/dev/null 2>&1 || {
+        echo "error: required Secure Boot tool is missing: $command_name" >&2
+        exit 1
+      }
+    done
+    SECURE_BOOT_WORK_DIR="$(mktemp -d "${TMPDIR:-/tmp}/aura-installed-kernel-signing.XXXXXX")"
+    chmod 0700 "$SECURE_BOOT_WORK_DIR"
+    trap '[[ -z "$SECURE_BOOT_WORK_DIR" ]] || rm -rf "$SECURE_BOOT_WORK_DIR"' EXIT HUP INT TERM
+    openssl pkey -in "$UEFI_PRIVATE_KEY_FILE" -pubout -out "$SECURE_BOOT_WORK_DIR/private-public.pem"
+    openssl x509 -in "$UEFI_CERT_FILE" -pubkey -noout |
+      openssl pkey -pubin -out "$SECURE_BOOT_WORK_DIR/certificate-public.pem"
+    cmp -s "$SECURE_BOOT_WORK_DIR/private-public.pem" "$SECURE_BOOT_WORK_DIR/certificate-public.pem" || {
+      echo "error: installed-kernel signing key and certificate do not match." >&2
+      exit 1
+    }
+    actual_fingerprint="$(openssl x509 -in "$UEFI_CERT_FILE" -outform DER | sha256sum | awk '{print toupper($1)}')"
+    normalized_fingerprint="$(tr -d ':[:space:]' <<< "$UEFI_CERT_SHA256" | tr '[:lower:]' '[:upper:]')"
+    [[ "$normalized_fingerprint" =~ ^[A-F0-9]{64}$ && "$actual_fingerprint" == "$normalized_fingerprint" ]] || {
+      echo "error: installed-kernel signing certificate fingerprint does not match the prepared identity." >&2
+      exit 1
+    }
+    MODULE_SIGNING_KEY_BUNDLE="$SECURE_BOOT_WORK_DIR/module-signing-key.pem"
+    cat "$UEFI_PRIVATE_KEY_FILE" "$UEFI_CERT_FILE" > "$MODULE_SIGNING_KEY_BUNDLE"
+    chmod 0600 "$MODULE_SIGNING_KEY_BUNDLE"
+    ;;
+  *)
+    echo "error: AURA_SECURE_BOOT must be 0 or 1." >&2
+    exit 2
+    ;;
+esac
+
 # x86-64 and AArch64 use GRUB's external initrd handoff. The current
 # RISC-V UEFI/GRUB path boots the kernel but does not expose GRUB's initrd to
 # Linux through the EFI stub/FDT path in our QEMU firmware profile. Embed the
@@ -77,6 +128,17 @@ config_args=(
   --disable CMDLINE_OVERRIDE
   --disable CMDLINE_FORCE
 )
+if [[ "$AURA_SECURE_BOOT" == "1" && "$MODULES_CONFIGURED" -eq 1 ]]; then
+  # The same X.509 identity authenticates the EFI kernel and signs all
+  # loadable modules. Its public certificate is embedded in the kernel.
+  config_args+=(
+    --enable MODULE_SIG
+    --enable MODULE_SIG_ALL
+    --enable MODULE_SIG_FORCE
+    --enable MODULE_SIG_SHA256
+    --set-str MODULE_SIG_KEY "$MODULE_SIGNING_KEY_BUNDLE"
+  )
+fi
 if [[ "$EMBED_INITRAMFS" -eq 1 ]]; then
   config_args+=(--set-str INITRAMFS_SOURCE "$INITRAMFS_ROOTFS")
   config_args+=(--enable INITRAMFS_COMPRESSION_GZIP)
@@ -94,6 +156,18 @@ for option in CONFIG_BLK_DEV_INITRD CONFIG_EFI CONFIG_EFI_STUB CONFIG_EFI_PARTIT
     exit 1
   }
 done
+if [[ "$AURA_SECURE_BOOT" == "1" && "$MODULES_CONFIGURED" -eq 1 ]]; then
+  for option in CONFIG_MODULE_SIG CONFIG_MODULE_SIG_ALL CONFIG_MODULE_SIG_FORCE CONFIG_MODULE_SIG_SHA256; do
+    grep -qx "${option}=y" "$OUT_DIR/.config" || {
+      echo "error: Secure Boot module-signing option was not retained: $option" >&2
+      exit 1
+    }
+  done
+  grep -Fqx "CONFIG_MODULE_SIG_KEY=\"$MODULE_SIGNING_KEY_BUNDLE\"" "$OUT_DIR/.config" || {
+    echo "error: kernel module-signing key path was not retained." >&2
+    exit 1
+  }
+fi
 if [[ "$EMBED_INITRAMFS" -eq 1 ]]; then
   grep -Fqx "CONFIG_INITRAMFS_SOURCE=\"$INITRAMFS_ROOTFS\"" "$OUT_DIR/.config" || {
     echo "error: RISC-V installed kernel did not retain its embedded initramfs source." >&2
@@ -159,6 +233,13 @@ else
   printf '0\n' > "$OUTPUT_DIR/modules-enabled"
 fi
 
+if [[ "$AURA_SECURE_BOOT" == "1" ]]; then
+  MODULES_TREE="$MODULES_ROOT/lib/modules/$KERNEL_RELEASE"
+  mkdir -p "$MODULES_TREE"
+  bash "$ROOT_DIR/scripts/verify-kernel-modules.sh" \
+    "$MODULES_TREE" "$UEFI_CERT_FILE" "$OUTPUT_DIR/modules-signatures.txt"
+fi
+
 KERNEL_IMAGE="$OUT_DIR/$IMAGE_RELATIVE_PATH"
 [[ -s "$KERNEL_IMAGE" ]] || {
   echo "error: installed kernel output is missing: $KERNEL_IMAGE" >&2
@@ -170,6 +251,13 @@ fi
 
 OUTPUT_KERNEL="$OUTPUT_DIR/vmlinuz-$TARGET_ARCH"
 install -m 0644 "$KERNEL_IMAGE" "$OUTPUT_KERNEL"
+if [[ "$AURA_SECURE_BOOT" == "1" ]]; then
+  SIGNED_KERNEL="$OUTPUT_DIR/vmlinuz-$TARGET_ARCH.signed"
+  bash "$ROOT_DIR/scripts/sign-efi-image.sh" "$OUTPUT_KERNEL" "$SIGNED_KERNEL"
+  install -m 0644 "$SIGNED_KERNEL" "$OUTPUT_KERNEL"
+  install -m 0644 "$SIGNED_KERNEL.secureboot.txt" "$OUTPUT_KERNEL.secureboot.txt"
+  rm -f "$SIGNED_KERNEL" "$SIGNED_KERNEL.secureboot.txt"
+fi
 sha256sum "$OUTPUT_KERNEL" | tee "$OUTPUT_KERNEL.sha256"
 {
   printf 'Target architecture: %s\n' "$TARGET_ARCH"
@@ -182,6 +270,11 @@ sha256sum "$OUTPUT_KERNEL" | tee "$OUTPUT_KERNEL.sha256"
     printf 'Initramfs: external, loaded by GRUB\n'
   fi
   printf 'Kernel command line: provided by GRUB at boot\n'
+  printf 'Secure Boot kernel signing: %s\n' "$AURA_SECURE_BOOT"
+  if [[ "$AURA_SECURE_BOOT" == "1" ]]; then
+    printf 'Secure Boot certificate SHA-256: %s\n' "$UEFI_CERT_SHA256"
+    printf 'Module signature enforcement: %s\n' "$([[ "$MODULES_CONFIGURED" -eq 1 ]] && echo enabled || echo no-loadable-modules)"
+  fi
   printf 'Kernel build directory: %s\n' "$OUT_DIR"
   printf 'Kernel image: %s\n' "$OUTPUT_KERNEL"
   printf 'Kernel SHA-256:\n'
