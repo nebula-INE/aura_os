@@ -5,11 +5,19 @@ import json
 import unittest
 from pathlib import Path
 
-from scripts.validate_hardware_compatibility import validate_matrix
+import importlib.util
 
 
 ROOT = Path(__file__).resolve().parents[1]
 MATRIX_PATH = ROOT / "hardware" / "compatibility-matrix.json"
+VALIDATOR_PATH = ROOT / "scripts" / "validate-hardware-compatibility.py"
+
+_spec = importlib.util.spec_from_file_location("aura_hardware_matrix_validator", VALIDATOR_PATH)
+if _spec is None or _spec.loader is None:
+    raise ImportError(f"cannot load hardware matrix validator at {VALIDATOR_PATH}")
+_validator = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(_validator)
+validate_matrix = _validator.validate_matrix
 
 
 class HardwareCompatibilityMatrixTests(unittest.TestCase):
