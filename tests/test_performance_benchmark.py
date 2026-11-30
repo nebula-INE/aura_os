@@ -138,6 +138,21 @@ class AuraBenchmarkTests(unittest.TestCase):
         self.assertIn("cpu_busy_pct", result.stdout)
         self.assertIn("write_mib_per_second", result.stdout)
 
+    def test_compare_rejects_different_architectures(self) -> None:
+        baseline = self.root / "baseline-arch.tsv"
+        candidate = self.root / "candidate-arch.tsv"
+        baseline.write_text(
+            "# aura-benchmark-v1\\nmetric\\tvalue\\narchitecture\\tx86_64\\n",
+            encoding="utf-8",
+        )
+        candidate.write_text(
+            "# aura-benchmark-v1\\nmetric\\tvalue\\narchitecture\\taarch64\\n",
+            encoding="utf-8",
+        )
+        result = self._run("compare", str(baseline), str(candidate))
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("different architectures", result.stderr)
+
     def test_shell_syntax_is_valid(self) -> None:
         result = subprocess.run(
             ["bash", "-n", str(SCRIPT)],
