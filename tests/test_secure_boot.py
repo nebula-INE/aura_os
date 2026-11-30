@@ -125,6 +125,11 @@ esac
             builder,
         )
         self.assertIn('error: signed installed GRUB payload is missing:', builder)
+        self.assertIn('GRUB_MENU_CONFIG_SIGNATURE_FILE="$GRUB_MENU_CONFIG_FILE.sig"', builder)
+        self.assertIn(
+            'cp "$GRUB_MENU_CONFIG_SIGNATURE_FILE" "$STAGING_DIR/boot/aura-grub-$TARGET_ARCH.cfg.sig"',
+            builder,
+        )
         self.assertIn(
             '"grub_openpgp_fingerprint": (grub_fingerprint or None) if grub_signed else None,',
             builder,
