@@ -304,28 +304,43 @@ GRUB_CMDLINE_LINUX="aura.rootfs=1"
 GRUB_CMDLINE_LINUX_DEFAULT=""
 EOF
 
-# The installer runs target-native GRUB modules from the in-memory Debian
-# environment, while all generated boot files are written to the target disk.
-grub-install \
-    --target="$GRUB_TARGET" \
-    --efi-directory="$ESP_MNT" \
-    --boot-directory="$ROOT_MNT/boot" \
-    --bootloader-id=Aura \
-    --no-nvram \
-    --removable \
-    --recheck \
-    "$TARGET_DISK"
+# Secure Boot media carries a GRUB EFI executable whose core image already
+# embeds the GPG trust key and an enforcement policy. Never run grub-install
+# over that signed image: doing so would replace it with an unsigned loader.
+EFI_DIR="$ESP_MNT/EFI/BOOT"
+mkdir -p "$EFI_DIR" "$ROOT_MNT/etc/aura-kernel"
+SECURE_BOOT_MEDIA=0
+if [ -s "$MEDIA_ROOT/secureboot/aura-uefi-db.cer" ]; then
+    SECURE_BOOT_MEDIA=1
+fi
+if [ "$SECURE_BOOT_MEDIA" -eq 1 ] &&
+   { [ "$ARCH" = x86_64 ] || [ "$ARCH" = aarch64 ]; }; then
+    SIGNED_GRUB_IMAGE="$MEDIA_ROOT/boot/aura-grub-$ARCH.efi"
+    [ -s "$SIGNED_GRUB_IMAGE" ] || fail "signed installed GRUB image is missing for $ARCH."
+    install -m 0644 "$SIGNED_GRUB_IMAGE" "$EFI_DIR/$EFI_LOADER"
+    : > "$ROOT_MNT/etc/aura-kernel/secureboot"
+    chmod 0644 "$ROOT_MNT/etc/aura-kernel/secureboot"
+else
+    # The RISC-V firmware path remains outside the installed Secure Boot
+    # claim; keep the existing native GRUB installation path there.
+    grub-install \
+        --target="$GRUB_TARGET" \
+        --efi-directory="$ESP_MNT" \
+        --boot-directory="$ROOT_MNT/boot" \
+        --bootloader-id=Aura \
+        --no-nvram \
+        --removable \
+        --recheck \
+        "$TARGET_DISK"
+fi
 
 # Persist architecture and the exact GRUB command line before installing the
-# versioned packages. Their maintainer scripts own /boot/grub/grub.cfg.
-mkdir -p "$ROOT_MNT/etc/aura-kernel"
+# versioned packages. The signed GRUB config uses the stable root filesystem
+# label and probes its UUID at boot, avoiding mutable unsigned grub.cfg files.
 printf '%s\n' "$ARCH" > "$ROOT_MNT/etc/aura-kernel/architecture"
 printf '%s\n' "$KERNEL_CMDLINE" > "$ROOT_MNT/etc/aura-kernel/cmdline"
 chmod 0644 "$ROOT_MNT/etc/aura-kernel/architecture" "$ROOT_MNT/etc/aura-kernel/cmdline"
 
-case "$ARCH" in
-    x86_64|aarch64|riscv64) EFI_DIR="$ESP_MNT/EFI/BOOT" ;;
-esac
 [ -s "$EFI_DIR/$EFI_LOADER" ] || fail "GRUB did not create the UEFI fallback loader $EFI_LOADER."
 
 # Install the signed versioned image package and lifecycle meta package into

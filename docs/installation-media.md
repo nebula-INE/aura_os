@@ -22,6 +22,7 @@ The installable ISO keeps the installation environment separate from the install
 - The completed ISO also has a detached Ed25519 signature over its SHA-256 checksum file. Users must verify this detached signature with a public key obtained through a separately trusted channel before booting.
 - x86-64 and AArch64 load the persistent-root initramfs separately through GRUB. RV64GC embeds the small persistent-root /init into its installed kernel because the tested RISC-V UEFI path did not deliver the external initrd to Linux.
 - The installed system boots through its own ESP and GRUB fallback loader; it does not need the installation ISO after installation.
+- On x86-64 and AArch64 Secure Boot preview media, the signed manifest also covers a firmware-signed GRUB EFI executable. Its core image embeds the GRUB OpenPGP public key and mandatory detached-signature enforcement. The installed kernel and external initramfs packages contain GPG signatures. RISC-V keeps its existing GRUB path and is not part of this installed-chain preview.
 
 ## Disk layout and safety
 
@@ -43,9 +44,10 @@ The `Aura installable UEFI media` workflow builds each target independently. Its
 2. Bootstrap and validate the Debian 13 (trixie) base rootfs, including architecture-matched GRUB EFI modules, the `grub2-common` package providing `grub-install`, and FAT formatting tools.
 3. Create the separate in-memory installer rootfs/initramfs and installer EFI-stub kernel.
 4. Build a separate installed-system EFI-stub kernel. GRUB supplies the root UUID and boot arguments; x86-64/AArch64 load the persistent initramfs with GRUB, while RV64GC carries the small persistent-root /init embedded in the kernel to avoid the external-initrd handoff failure observed in the RISC-V QEMU profile.
-5. Build the installable ISO, sign its payload manifest and detached ISO checksum, and record the signing mode, public key, El Torito report, and provenance.
-6. Attach the ISO and a disposable second disk to QEMU, perform the interactive install, shut down, remove the ISO, and boot from the installed disk.
-7. Verify root UUID discovery against `/etc/fstab` and the installation manifest, ESP UUID and mounted fallback loader, systemd, first administrator creation, serial login, sudo, DHCP/default route/DNS, and clean shutdown. Rootfs, installed-kernel, and persistent-initramfs payload checksums are verified before target-disk selection.
+5. For x86-64 and AArch64, build an owner-signed GRUB EFI image with its OpenPGP key embedded and mandatory file-signature verification. Sign the installed versioned kernel and external initramfs, then install the prebuilt signed GRUB image without overwriting it with grub-install.
+6. Build the installable ISO, sign its payload manifest and detached ISO checksum, and record the signing mode, public key, El Torito report, and provenance.
+7. Attach the ISO and a disposable second disk to QEMU, perform the interactive install, shut down, remove the ISO, and boot from the installed disk.
+8. Verify root UUID discovery against `/etc/fstab` and the installation manifest, ESP UUID and installed fallback loader, systemd, first administrator creation, serial login, sudo, DHCP/default route/DNS, signed current/fallback aliases, and clean shutdown. Rootfs, installed-kernel, persistent-initramfs, and signed GRUB payloads are verified before target-disk selection.
 
 Per-architecture artifacts retain the ISO, checksums, rootfs, installer initramfs, kernel provenance, and QEMU logs. Passing the existing prototype ISO workflow does not imply that the new installer workflow has passed.
 
@@ -90,16 +92,24 @@ either is missing or the key pair does not match.
 The installer verifies the payload manifest after the EFI-stub installer
 kernel has started. This does not authenticate the EFI-stub kernel before
 execution; external verification of the detached ISO signature is therefore
-required before boot. UEFI Secure Boot and a hardware-rooted trust chain are
-not implemented by this change.
+required before boot. For x86-64 and AArch64, the installable preview now
+contains an Authenticode-signed installed GRUB image with an embedded
+OpenPGP verification key, and signed kernel/initramfs payloads (ADR 0023).
+However, Secure Boot enabled with an enrolled owner key has not yet been
+validated on QEMU or physical reference hardware. Keep Secure Boot disabled
+after installation until that runtime milestone passes. RISC-V remains
+outside the installed-GRUB signature-enforcement scope.
 
 ## Support boundary
 
-The first installer milestone validates the three QEMU firmware profiles. It
-does not claim compatibility with every PC, ARM board, or RISC-V board; nor
-does it establish Secure Boot, legacy BIOS, Wi-Fi, graphics/desktop support,
-encryption, upgrade/rollback, or physical-device support. These require
-separate reference hardware and release tests.
+The installer workflow validates three QEMU firmware profiles, but does not
+claim compatibility with every PC, ARM board, or RISC-V board. The signed
+installed GRUB path for x86-64/AArch64 is still a development preview:
+firmware Secure Boot with an enrolled owner key has not passed runtime tests.
+Secure Boot must remain disabled after installation until that gate passes.
+Legacy BIOS, Wi-Fi, graphics/desktop support, encryption, published signed
+APT kernel updates, automatic recovery from a hard kernel hang, and
+physical-device support require separate tests and release work.
 
 
 ## Installed-system Recovery Mode
@@ -122,16 +132,19 @@ The installable ISO includes two architecture-matched Debian packages in its
 Ed25519-signed payload manifest: the versioned kernel image package and the
 aura-kernel lifecycle package. The installer verifies the complete signed
 manifest before disk enumeration and installs both packages into the target
-root with dpkg. The packages create versioned files under /boot and generate
-GRUB entries for normal boot and Recovery Mode. The exact kernel release is
-taken from the built kernel's make kernelrelease output.
+root with dpkg. The packages create versioned files under /boot. On non-Secure-Boot installations,
+the existing GRUB menu and one-boot grubenv selection continue to provide the
+candidate/known-good flow. On x86-64/AArch64 Secure Boot preview installations,
+the signed GRUB image contains its own menu and verifies signed current and
+fallback kernel/initramfs aliases. The exact kernel release is taken from the
+built kernel's make kernelrelease output.
 
 On first boot, the confirmation service records the running release as the
-initial known-good kernel. Later package installs are designed to select the
-new kernel for one GRUB boot while keeping the previous known-good entry as
-the saved default. A candidate that restarts before confirmation therefore
-returns to the saved entry on the next boot. A kernel that hangs without
-rebooting is not automatically recovered by a watchdog in this version.
+initial known-good kernel. Secure-Boot preview updates do not write mutable
+grubenv state: the user selects the signed fallback entry if the candidate
+fails. Once the fallback reaches userspace, the confirmation service restores
+it as the current alias and clears the pending state. A kernel that hard-hangs
+still requires a reset and manual fallback selection; no watchdog is claimed.
 
 This change does not yet publish a signed Aura APT repository. The kernel
 packages are installed from the signed ISO, but apt upgrade cannot yet

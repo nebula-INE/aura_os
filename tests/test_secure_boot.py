@@ -113,6 +113,97 @@ esac
         self.assertEqual(output.stat().st_mode & 0o777, 0o644)
         self.assertEqual(Path(str(output) + ".secureboot.txt").stat().st_mode & 0o777, 0o644)
 
+    def test_signed_boot_validation_iso_does_not_require_installed_grub(self) -> None:
+        builder = (ROOT / "scripts/build-uefi-iso.sh").read_text(encoding="utf-8")
+
+        # A signed boot-validation ISO boots its EFI-stub kernel directly. Only
+        # installable media carries the separate installed-system GRUB chain.
+        self.assertIn('AURA_INSTALLER_MODE="${AURA_INSTALLER_MODE:-0}"', builder)
+        self.assertIn(
+            'if [[ "$AURA_INSTALLER_MODE" == "1" ]]; then\n'
+            '      if [[ "$TARGET_ARCH" == "x86_64" || "$TARGET_ARCH" == "aarch64" ]]; then',
+            builder,
+        )
+        self.assertIn('error: signed installed GRUB image is missing:', builder)
+        self.assertIn(
+            '"grub_openpgp_fingerprint": (grub_fingerprint or None) if grub_signed else None,',
+            builder,
+        )
+
+    def test_qemu_secure_boot_varstore_enrolls_only_the_supplied_aura_owner_key(self) -> None:
+        key_dir = self.root / "owner-key"
+        key_result = self.run_prepare(key_dir, GITHUB_REF="refs/pull/42/merge")
+        self.assertEqual(key_result.returncode, 0, key_result.stdout + key_result.stderr)
+        certificate = key_dir / "certificate.pem"
+
+        binary_dir = self.root / "qemu-tools"
+        binary_dir.mkdir()
+        fake_tool = binary_dir / "virt-fw-vars"
+        fake_tool.write_text(
+            """#!/bin/sh
+set -eu
+printf '%s\\n' "$@" > "$VIRT_FW_VARS_ARGS"
+input=
+output=
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --input) shift; input="$1" ;;
+    --output) shift; output="$1" ;;
+  esac
+  shift
+done
+cp "$input" "$output"
+""",
+            encoding="utf-8",
+        )
+        fake_tool.chmod(0o755)
+
+        for architecture, vars_name, code_name in (
+            ("x86_64", "OVMF_VARS", "OVMF_SECURE_BOOT_CODE"),
+            ("aarch64", "AAVMF_VARS", "AAVMF_SECURE_BOOT_CODE"),
+        ):
+            with self.subTest(architecture=architecture):
+                template = self.root / f"{architecture}-vars.fd"
+                code = self.root / f"{architecture}-code.fd"
+                template.write_bytes(b"firmware-vars-template")
+                code.write_bytes(b"firmware-code")
+                output_dir = self.root / f"{architecture}-enrolled"
+                args_log = self.root / f"{architecture}-virt-fw-vars-args"
+                github_env = self.root / f"{architecture}-github-env"
+                env = os.environ.copy()
+                env.update({
+                    "PATH": f"{binary_dir}:{os.environ['PATH']}",
+                    "AURA_UEFI_SECURE_BOOT_CERT_FILE": str(certificate),
+                    vars_name: str(template),
+                    code_name: str(code),
+                    "VIRT_FW_VARS_ARGS": str(args_log),
+                    "GITHUB_ENV": str(github_env),
+                })
+                result = subprocess.run(
+                    ["bash", str(ROOT / "scripts/prepare-qemu-secureboot-vars.sh"),
+                     architecture, str(output_dir)],
+                    cwd=ROOT, env=env, check=False, capture_output=True, text=True, timeout=30,
+                )
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertTrue((output_dir / f"{architecture}-secureboot-vars.fd").is_file())
+                self.assertIn("--set-pk", args_log.read_text(encoding="utf-8"))
+                self.assertIn("--add-kek", args_log.read_text(encoding="utf-8"))
+                self.assertIn("--add-db", args_log.read_text(encoding="utf-8"))
+                self.assertIn("--secure-boot", args_log.read_text(encoding="utf-8"))
+                env_text = github_env.read_text(encoding="utf-8")
+                self.assertIn(f"AURA_QEMU_SECURE_BOOT_CODE_FILE={code}", env_text)
+                self.assertIn(
+                    f"AURA_QEMU_SECURE_BOOT_VARS_FILE={output_dir / f'{architecture}-secureboot-vars.fd'}",
+                    env_text,
+                )
+
+    def test_qemu_installed_boot_uses_smm_and_checks_firmware_secure_boot_state(self) -> None:
+        qemu_test = (ROOT / "scripts/test-installer-qemu.py").read_text(encoding="utf-8")
+        self.assertIn('machine = "q35,smm=on,accel=tcg"', qemu_test)
+        self.assertIn('driver=cfi.pflash01,property=secure,value=on', qemu_test)
+        self.assertIn('AURA_UEFI_SECURE_BOOT_ENABLED', qemu_test)
+        self.assertIn('secure_boot_state', qemu_test)
+
     def test_release_fails_closed_without_configured_signing_identity(self) -> None:
         output = self.root / "release"
         result = self.run_prepare(output, GITHUB_REF="refs/tags/v0.1.0")

@@ -56,6 +56,7 @@ def qemu_profile(
     iso: Path | None,
     backup_disk: Path | None = None,
     efi_disk: Path | None = None,
+    secure_boot: bool = False,
 ) -> tuple[str, list[str]]:
     target_boot_index = "2" if iso is not None else "1"
     common = [
@@ -76,10 +77,18 @@ def qemu_profile(
 
     if architecture == "x86_64":
         binary = "qemu-system-x86_64"
-        code = Path(os.environ.get("OVMF_CODE", "/usr/share/OVMF/OVMF_CODE_4M.fd"))
+        if secure_boot:
+            code_value = os.environ.get("AURA_QEMU_SECURE_BOOT_CODE_FILE", "")
+            if not code_value:
+                raise RuntimeError("QEMU Secure Boot firmware code was not prepared")
+            code = Path(code_value)
+            machine = "q35,smm=on,accel=tcg"
+        else:
+            code = Path(os.environ.get("OVMF_CODE", "/usr/share/OVMF/OVMF_CODE_4M.fd"))
+            machine = "q35,accel=tcg"
         args = [
             "-machine",
-            "q35,accel=tcg",
+            machine,
             "-cpu",
             "qemu64",
             "-drive",
@@ -108,11 +117,19 @@ def qemu_profile(
             ]
         else:
             args += ["-boot", "order=c"]
+        if secure_boot:
+            args += ["-global", "driver=cfi.pflash01,property=secure,value=on"]
         return binary, args + common
 
     if architecture == "aarch64":
         binary = "qemu-system-aarch64"
-        code = Path(os.environ.get("AAVMF_CODE", "/usr/share/AAVMF/AAVMF_CODE.fd"))
+        if secure_boot:
+            code_value = os.environ.get("AURA_QEMU_SECURE_BOOT_CODE_FILE", "")
+            if not code_value:
+                raise RuntimeError("QEMU Secure Boot firmware code was not prepared")
+            code = Path(code_value)
+        else:
+            code = Path(os.environ.get("AAVMF_CODE", "/usr/share/AAVMF/AAVMF_CODE.fd"))
         args = [
             "-machine",
             "virt,gic-version=3,accel=tcg",
@@ -216,10 +233,14 @@ def spawn_qemu(
     timeout: int,
     backup_disk: Path | None = None,
     efi_disk: Path | None = None,
+    secure_boot: bool = False,
 ) -> pexpect.spawn:
     firmware_vars = LOG_DIR / f"{architecture}-{ 'installer' if iso else 'installed' }-vars.fd"
     shutil.copyfile(vars_template, firmware_vars)
-    binary, args = qemu_profile(architecture, disk, firmware_vars, iso=iso, backup_disk=backup_disk, efi_disk=efi_disk)
+    binary, args = qemu_profile(
+        architecture, disk, firmware_vars, iso=iso, backup_disk=backup_disk,
+        efi_disk=efi_disk, secure_boot=secure_boot,
+    )
     if shutil.which(binary) is None:
         raise RuntimeError(f"QEMU binary is not installed: {binary}")
     child = pexpect.spawn(
@@ -523,7 +544,9 @@ def run_offline_restore(
     if efi_marker.returncode != 0 or expected_efi_marker not in efi_marker.stdout:
         raise RuntimeError("offline restore did not restore the original EFI sentinel")
 
-def run_installer(architecture: str, iso: Path, disk: Path) -> None:
+def run_installer(
+    architecture: str, iso: Path, disk: Path, *, secure_boot: bool = False
+) -> None:
     if architecture == "x86_64":
         vars_template = Path(
             os.environ.get("OVMF_VARS", "/usr/share/OVMF/OVMF_VARS_4M.fd")
@@ -538,6 +561,8 @@ def run_installer(architecture: str, iso: Path, disk: Path) -> None:
                 "RISCV_EFI_VARS", "/usr/share/qemu-efi-riscv64/RISCV_VIRT_VARS.fd"
             )
         )
+    if secure_boot:
+        vars_template = Path(os.environ.get("AURA_QEMU_SECURE_BOOT_VARS_FILE", ""))
     require_file(vars_template, "UEFI variables template")
 
     log_path = LOG_DIR / f"aura-{architecture}-installer.log"
@@ -548,6 +573,7 @@ def run_installer(architecture: str, iso: Path, disk: Path) -> None:
         iso=iso,
         log_path=log_path,
         timeout=600,
+        secure_boot=secure_boot,
     )
     try:
         child.expect("Choose boot mode")
@@ -599,7 +625,9 @@ def run_installer(architecture: str, iso: Path, disk: Path) -> None:
             child.logfile.close()
 
 
-def run_installed_boot(architecture: str, disk: Path) -> None:
+def run_installed_boot(
+    architecture: str, disk: Path, *, secure_boot: bool = False
+) -> None:
     if architecture == "x86_64":
         vars_template = Path(
             os.environ.get("OVMF_VARS", "/usr/share/OVMF/OVMF_VARS_4M.fd")
@@ -614,6 +642,8 @@ def run_installed_boot(architecture: str, disk: Path) -> None:
                 "RISCV_EFI_VARS", "/usr/share/qemu-efi-riscv64/RISCV_VIRT_VARS.fd"
             )
         )
+    if secure_boot:
+        vars_template = Path(os.environ.get("AURA_QEMU_SECURE_BOOT_VARS_FILE", ""))
     require_file(vars_template, "UEFI variables template")
 
     log_path = LOG_DIR / f"aura-{architecture}-installed-boot.log"
@@ -624,6 +654,7 @@ def run_installed_boot(architecture: str, disk: Path) -> None:
         iso=None,
         log_path=log_path,
         timeout=480,
+        secure_boot=secure_boot,
     )
     password = "Aura-CI-Only-2026!"
     username = "auraci"
@@ -631,7 +662,27 @@ def run_installed_boot(architecture: str, disk: Path) -> None:
     grub_initrd_check = (
         "! grep -Eq \"^[[:space:]]*initrd[[:space:]]\" /boot/grub/grub.cfg"
         if architecture == "riscv64"
-        else "grep -Eq \"^[[:space:]]*initrd[[:space:]]+/boot/aura-initramfs-[^ ]+\\.cpio\\.gz$\" /boot/grub/grub.cfg"
+        else (
+            "if [ -f /etc/aura-kernel/secureboot ]; then "
+            "test -s /boot/aura-initramfs-current.cpio.gz "
+            "&& test -s /boot/aura-initramfs-current.cpio.gz.sig "
+            "&& test -s /boot/aura-initramfs-fallback.cpio.gz "
+            "&& test -s /boot/aura-initramfs-fallback.cpio.gz.sig "
+            "&& test -s /usr/share/aura-kernel/secureboot/grub-trusted-key.gpg; "
+            "else grep -Eq \"^[[:space:]]*initrd[[:space:]]+/boot/aura-initramfs-[^ ]+\\.cpio\\.gz$\" /boot/grub/grub.cfg; fi"
+        )
+    )
+
+    secure_boot_check = (
+        '&& { mountpoint -q /sys/firmware/efi/efivars || '
+        'mount -t efivarfs efivarfs /sys/firmware/efi/efivars; } '
+        '&& secure_boot_var=$(find /sys/firmware/efi/efivars -maxdepth 1 '
+        '-type f -name "SecureBoot-*" -print -quit) '
+        '&& test -n "$secure_boot_var" '
+        '&& secure_boot_state=$(od -An -j4 -N1 -tu1 "$secure_boot_var" | tr -d " ") '
+        '&& test "$secure_boot_state" = 1 '
+        '&& echo AURA_UEFI_SECURE_BOOT_ENABLED '
+        if secure_boot else ""
     )
 
     try:
@@ -686,9 +737,13 @@ def run_installed_boot(architecture: str, disk: Path) -> None:
             "&& grep -Fxq \"UUID=$esp_uuid /boot/efi vfat umask=0077 0 2\" /etc/fstab "
             "&& loader=$(sed -n 's/^efi_loader=//p' /var/lib/aura/install-manifest) "
             "&& test -s \"/boot/efi/$loader\" "
-            "&& grep -Fq \"Recovery Mode)\" /boot/grub/grub.cfg "
+            "&& { if [ -f /etc/aura-kernel/secureboot ]; then "
+            "test -s /boot/vmlinuz-aura-current.sig "
+            "&& test -s /boot/vmlinuz-aura-fallback.sig; "
+            "else grep -Fq \"Recovery Mode)\" /boot/grub/grub.cfg; fi; } "
             f'&& grep -Fxq "initramfs_mode={initramfs_mode}" /var/lib/aura/install-manifest '
             f"&& {grub_initrd_check} "
+            f"{secure_boot_check}"
             "&& current_kernel_version=$(cat /usr/share/aura-kernel/current-version) "
             "&& dpkg-query -W aura-kernel >/dev/null "
             "&& dpkg-query -W aura-kernel-image-$current_kernel_version >/dev/null "
@@ -709,6 +764,8 @@ def run_installed_boot(architecture: str, disk: Path) -> None:
         child.expect(r"password for auraci:")
         sudo_prompt_output = child.before
         child.sendline(password)
+        if secure_boot:
+            child.expect("AURA_UEFI_SECURE_BOOT_ENABLED", timeout=60)
         child.expect("AURA_ROOT_UUID_FSTAB_ESP_OK")
         child.expect("AURA_USER_LOGIN_OK")
         command_output = group_output + network_output + sudo_prompt_output + child.before + child.after
@@ -906,7 +963,18 @@ def main() -> int:
         type=Path,
         default=LOG_DIR / f"aura-{os.environ.get('TARGET_ARCH', 'x86_64')}-target.raw",
     )
+    parser.add_argument(
+        "--secure-boot",
+        action="store_true",
+        help="enforce the enrolled Aura owner key in QEMU firmware for x86_64/AArch64",
+    )
     args = parser.parse_args()
+    if args.secure_boot and args.arch == "riscv64":
+        parser.error("installed-system Secure Boot validation is not implemented for riscv64")
+    if args.secure_boot:
+        for variable in ("AURA_QEMU_SECURE_BOOT_CODE_FILE", "AURA_QEMU_SECURE_BOOT_VARS_FILE"):
+            if not os.environ.get(variable):
+                parser.error(f"{variable} must be prepared before --secure-boot")
 
     LOG_DIR.mkdir(parents=True, exist_ok=True)
     iso = args.iso.resolve()
@@ -1010,10 +1078,13 @@ def main() -> int:
     print("Validating explicit offline restore after simulated root and EFI damage.")
     run_offline_restore(args.arch, iso, disk, efi_disk, backup_disk)
     print("Offline rescue backup and restore passed; backup media remained unchanged during restore.")
+    secure_boot = args.secure_boot
+    if secure_boot:
+        print(f"QEMU firmware Secure Boot is enforced for {args.arch}.")
     print(f"Installing {args.arch} from {iso} to disposable QEMU disk {disk}")
-    run_installer(args.arch, iso, disk)
+    run_installer(args.arch, iso, disk, secure_boot=secure_boot)
     print("Installer completed; booting the installed target disk without the ISO.")
-    run_installed_boot(args.arch, disk)
+    run_installed_boot(args.arch, disk, secure_boot=secure_boot)
     print("Normal boot passed; validating the authenticated minimal Recovery Mode.")
     run_recovery_boot(args.arch, disk)
     metadata = write_disk_metadata(args.arch, disk, iso)

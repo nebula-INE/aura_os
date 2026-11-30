@@ -54,6 +54,19 @@ case "$AURA_SECURE_BOOT" in
     KERNEL_IMAGE="$ROOT_DIR/build/kernel-efi-iso/$TARGET_ARCH/$EFI_FILENAME.signed"
     SECURE_BOOT_CERT_FILE="$ROOT_DIR/build/kernel-efi-iso/$TARGET_ARCH/aura-uefi-db.cer"
     SECURE_BOOT_FINGERPRINT_FILE="$ROOT_DIR/build/kernel-efi-iso/$TARGET_ARCH/aura-uefi-db.fingerprint"
+    GRUB_EFI_IMAGE=""
+    # The installed GRUB chain is required only by installable media. The
+    # standalone boot-validation ISO launches its signed EFI-stub kernel
+    # directly and must remain independent of the installed-system GRUB image.
+    if [[ "$AURA_INSTALLER_MODE" == "1" ]]; then
+      if [[ "$TARGET_ARCH" == "x86_64" || "$TARGET_ARCH" == "aarch64" ]]; then
+        GRUB_EFI_IMAGE="$ROOT_DIR/build/grub-secureboot/$TARGET_ARCH/$EFI_FILENAME"
+        [[ -s "$GRUB_EFI_IMAGE" ]] || {
+          echo "error: signed installed GRUB image is missing: $GRUB_EFI_IMAGE" >&2
+          exit 1
+        }
+      fi
+    fi
     for secure_boot_input in "$KERNEL_IMAGE" "$SECURE_BOOT_CERT_FILE" "$SECURE_BOOT_FINGERPRINT_FILE"; do
       [[ -s "$secure_boot_input" ]] || {
         echo "error: Secure Boot media input is missing: $secure_boot_input" >&2
@@ -123,6 +136,9 @@ if [[ "$AURA_SECURE_BOOT" == "1" ]]; then
   cp "$SECURE_BOOT_CERT_FILE" "$STAGING_DIR/secureboot/aura-uefi-db.cer"
   cp "$SECURE_BOOT_FINGERPRINT_FILE" "$STAGING_DIR/secureboot/aura-uefi-db.fingerprint"
 fi
+if [[ "$AURA_SECURE_BOOT" == "1" && -n "${GRUB_EFI_IMAGE:-}" ]]; then
+  cp "$GRUB_EFI_IMAGE" "$STAGING_DIR/boot/aura-grub-$TARGET_ARCH.efi"
+fi
 if [[ "$AURA_INSTALLER_MODE" == "1" ]]; then
   mkdir -p "$STAGING_DIR/rootfs"
   cp "$ROOTFS_ARCHIVE" "$STAGING_DIR/rootfs/aura-base-$TARGET_ARCH.tar.gz"
@@ -152,6 +168,9 @@ if [[ "$AURA_INSTALLER_MODE" == "1" ]]; then
       "boot/aura-kernel-image-$TARGET_ARCH.deb" \
       "boot/aura-kernel-$TARGET_ARCH.deb" \
       "boot/efi.img" > aura-payloads.sha256
+  if [[ "$AURA_SECURE_BOOT" == "1" && -n "${GRUB_EFI_IMAGE:-}" ]]; then
+    (cd "$STAGING_DIR" && sha256sum "boot/aura-grub-$TARGET_ARCH.efi" >> aura-payloads.sha256)
+  fi
   )
   if [[ "$AURA_SECURE_BOOT" == "1" ]]; then
     (cd "$STAGING_DIR" && sha256sum "secureboot/aura-uefi-db.cer" "secureboot/aura-uefi-db.fingerprint" >> aura-payloads.sha256)
@@ -192,8 +211,12 @@ Secure Boot preview:
 The EFI-stub installer image is Authenticode-signed. The authorized
 certificate is at secureboot/aura-uefi-db.cer; compare its SHA-256 fingerprint
 with an independently trusted release channel before enrolling it into UEFI db.
-This does not yet secure the installed GRUB/kernel chain. Disable Secure Boot
-before the first installed-system boot until full-chain support is available.
+For x86-64 and AArch64, the installer also carries a firmware-signed GRUB
+image with an embedded OpenPGP trust key and signature enforcement. The
+versioned installed kernel and external initramfs are signed for GRUB.
+The RISC-V installed GRUB chain is not included in this milestone.
+Firmware-on validation with enrolled owner keys is not yet complete, so
+disable Secure Boot after installation on every architecture.
 SECUREBOOT
   fi
 else
@@ -262,15 +285,16 @@ if [[ "$AURA_INSTALLER_MODE" == "1" ]]; then
   printf '%s  Ed25519 public key DER SHA-256\n' "$actual_fingerprint" > "$OUTPUT_ISO.pub.fingerprint"
 fi
 
-python3 - "$OUTPUT_ISO" "$TARGET_ARCH" "$EFI_FILENAME" "$FIRMWARE_PROFILE" "$AURA_INSTALLER_MODE" "$AURA_RELEASE_SIGNING_MODE" "$AURA_SECURE_BOOT" "${AURA_UEFI_SECURE_BOOT_CERT_SHA256:-}" \
+python3 - "$OUTPUT_ISO" "$TARGET_ARCH" "$EFI_FILENAME" "$FIRMWARE_PROFILE" "$AURA_INSTALLER_MODE" "$AURA_RELEASE_SIGNING_MODE" "$AURA_SECURE_BOOT" "${AURA_UEFI_SECURE_BOOT_CERT_SHA256:-}" "${GRUB_EFI_IMAGE:-}" "${AURA_GRUB_SIGNING_FINGERPRINT:-}" \
   > "$OUTPUT_ISO.provenance.json" <<'PY'
 import json
 import sys
 from pathlib import Path
 
-image, architecture, loader, firmware, installer_mode, signing_mode, secure_boot, secure_boot_fingerprint = sys.argv[1:]
+image, architecture, loader, firmware, installer_mode, signing_mode, secure_boot, secure_boot_fingerprint, grub_image, grub_fingerprint = sys.argv[1:]
 path = Path(image)
 installer_ready = installer_mode == "1"
+grub_signed = bool(grub_image) and Path(grub_image).is_file()
 record = {
     "status": "built",
     "architecture": architecture,
@@ -286,13 +310,19 @@ record = {
         "efi_stub_image_signed": secure_boot == "1",
         "signature_format": "UEFI Authenticode / PKCS#7" if secure_boot == "1" else None,
         "certificate_der_sha256": secure_boot_fingerprint or None,
+        "installed_grub_authenticode_signed": grub_signed,
+        "grub_file_signature_enforcement": grub_signed,
+        "grub_openpgp_fingerprint": (grub_fingerprint or None) if grub_signed else None,
         "installed_system_chain_supported": False,
+        "runtime_note": "UEFI Secure Boot firmware acceptance and owner-key enrollment remain unvalidated",
     },
 }
 if installer_ready:
     record["rootfs_archive"] = f"rootfs/aura-base-{architecture}.tar.gz"
     record["kernel_image_package"] = f"boot/aura-kernel-image-{architecture}.deb"
     record["kernel_meta_package"] = f"boot/aura-kernel-{architecture}.deb"
+    if grub_signed:
+        record["installed_grub_efi_payload"] = f"boot/aura-grub-{architecture}.efi"
     record["signed_payload_manifest"] = "aura-payloads.sha256"
     record["signed_payload_manifest_signature"] = "aura-payloads.sha256.sig"
     record["payload_signature"] = "Ed25519"

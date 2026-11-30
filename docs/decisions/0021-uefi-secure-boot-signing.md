@@ -1,6 +1,6 @@
 # ADR 0021: UEFI Secure Boot signing foundation
 
-- **Status:** Boot-media and installed-kernel/module signing stages implemented; complete installed-system enforcement remains open
+- **Status:** Boot-media and installed-kernel/module signing implemented; x86-64/AArch64 installed GRUB enforcement built under ADR 0023; firmware-on validation remains open
 - **Date:** 2026-11-28
 - **Scope:** Authenticode signing and verification of Aura's directly launched EFI-stub boot images
 
@@ -40,12 +40,7 @@ Only append the signing certificate to the authorized image-signature
 database when the firmware offers a supported owner-key workflow; do not
 replace the Platform Key (PK) or Key Exchange Keys (KEK) as a shortcut.
 
-This milestone signs the EFI-stub image that firmware launches for the
-installer/bring-up media. It does **not** yet provide a complete installed
-system Secure Boot chain: installed GRUB binaries, installed kernels and
-kernel modules are not all signed and enforced by this change. The installable
-image is therefore a Secure Boot development preview, not a claim that
-Secure Boot can remain enabled through installation and subsequent boots.
+This ADR established the EFI-stub signing foundation for installer/bring-up media. ADR 0022 adds installed-kernel and kernel-module signatures; ADR 0023 adds Authenticode-signed installed GRUB and mandatory GPG verification of installed kernels and external initramfs on x86-64 and AArch64. The installable image remains a development preview because firmware acceptance with an owner key enrolled has not yet been validated with Secure Boot enabled. Do not claim production support or leave Secure Boot enabled after installation until the firmware-on QEMU and physical-reference gates pass.
 
 The RISC-V image can be Authenticode-signed and signature-verified offline,
 but Secure Boot runtime acceptance depends on the selected RISC-V firmware.
@@ -54,15 +49,10 @@ are tested with enrolled keys.
 
 ## Follow-up required for full support
 
-1. Choose an installed-system chain (for example, a maintained shim/GRUB
-   chain or an owner-signed GRUB with mandatory verification of every loaded
-   kernel).
-2. Sign and validate the installed GRUB loader and any boot-critical EFI
-   applications, then enforce signatures on the kernel and external initramfs.
-   The installed kernel and module signing stage is tracked in ADR 0022.
-3. Add Secure Boot firmware tests with owner keys enrolled for x86-64 and
-   AArch64, then validate RISC-V firmware separately.
-4. Test updates, kernel rollback, recovery, key rotation, revocation, and
-   recovery from an unavailable or compromised signing key.
-5. Validate the complete chain on physical reference devices before claiming
-   production support.
+1. Validate the owner-signed GRUB enforcement path described in ADR 0023
+   with enrolled owner keys and Secure Boot enabled on x86-64 and AArch64.
+2. Test updates, current/fallback switching, recovery, key rotation,
+   revocation, and recovery from an unavailable or compromised signing key.
+3. Validate the complete chain on physical reference devices before claiming
+   production support. Validate RISC-V firmware separately and do not infer
+   support from offline signature checks.

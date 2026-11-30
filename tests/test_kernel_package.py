@@ -33,6 +33,32 @@ class KernelPackageBuildTests(unittest.TestCase):
         self.modules_enabled.write_text("1\n", encoding="ascii")
         self.kernel.write_bytes(b"test kernel image")
         self.initramfs.write_bytes(b"test persistent root initramfs")
+        self.grub_home = self.root / "grub-gnupg"
+        self.grub_home.mkdir(mode=0o700)
+        subprocess.run(
+            [
+                "gpg", "--batch", "--homedir", str(self.grub_home),
+                "--passphrase", "", "--quick-generate-key",
+                "Aura package test", "rsa2048", "sign", "0",
+            ],
+            check=True, capture_output=True, timeout=60,
+        )
+        self.grub_fingerprint = subprocess.run(
+            ["gpg", "--batch", "--homedir", str(self.grub_home),
+             "--with-colons", "--list-secret-keys"],
+            check=True, capture_output=True, text=True, timeout=15,
+        ).stdout.splitlines()
+        self.grub_fingerprint = next(
+            line.split(":")[9]
+            for line in self.grub_fingerprint
+            if line.startswith("fpr:")
+        )
+        self.grub_public_key = self.root / "grub-trusted-key.gpg"
+        self.grub_public_key.write_bytes(subprocess.run(
+            ["gpg", "--batch", "--homedir", str(self.grub_home),
+             "--export", self.grub_fingerprint],
+            check=True, capture_output=True, timeout=15,
+        ).stdout)
 
     def tearDown(self) -> None:
         self.temp.cleanup()
@@ -48,6 +74,9 @@ class KernelPackageBuildTests(unittest.TestCase):
                 "KERNEL_RELEASE": KERNEL_VERSION,
                 "MODULES_ROOT": str(self.modules_root),
                 "MODULES_ENABLED_FILE": str(self.modules_enabled),
+                "AURA_GRUB_SIGNING_GNUPGHOME": str(self.grub_home),
+                "AURA_GRUB_SIGNING_KEY_ID": self.grub_fingerprint,
+                "AURA_GRUB_PUBLIC_KEY_FILE": str(self.grub_public_key),
             }
         )
         if extra_env:
@@ -124,6 +153,28 @@ class KernelPackageBuildTests(unittest.TestCase):
         self.assertIn("AURA_SECURE_BOOT_KERNEL=1", config)
         self.assertIn("AURA_SECURE_BOOT_MODULES=1", config)
         self.assertIn(f"AURA_SECURE_BOOT_CERT_SHA256={fingerprint}", config)
+        self.assertIn("AURA_SECURE_BOOT_GRUB=1", config)
+        packaged_grub_key = share / "secureboot/grub-trusted-key.gpg"
+        self.assertEqual(packaged_grub_key.read_bytes(), self.grub_public_key.read_bytes())
+        self.assertEqual(
+            (share / "secureboot/grub-trusted-key.fingerprint").read_text(encoding="ascii").strip(),
+            self.grub_fingerprint,
+        )
+        signed_kernel = extracted / "boot" / f"vmlinuz-aura-{KERNEL_VERSION}"
+        signed_initrd = extracted / "boot" / f"aura-initramfs-{KERNEL_VERSION}.cpio.gz"
+        self.assertTrue(Path(str(signed_kernel) + ".sig").is_file())
+        self.assertTrue(Path(str(signed_initrd) + ".sig").is_file())
+        for payload in (signed_kernel, signed_initrd):
+            subprocess.run(
+                ["gpgv", "--keyring", str(self.grub_public_key),
+                 str(payload) + ".sig", str(payload)],
+                check=True, capture_output=True, timeout=15,
+            )
+            packet_info = subprocess.run(
+                ["gpg", "--list-packets", str(payload) + ".sig"],
+                check=True, capture_output=True, text=True, timeout=15,
+            ).stdout
+            self.assertIn("digest algo 8", packet_info)
         self.assertEqual(
             (share / "secureboot/aura-uefi-db.cer").read_bytes(),
             certificate_der.read_bytes(),

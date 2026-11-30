@@ -2,6 +2,26 @@
 set -eu
 ROOT="${AURA_ROOT:-}"
 path() { printf '%s%s' "$ROOT" "$1"; }
+if [ -f "$(path /etc/aura-kernel/secureboot)" ]; then
+    for slot in current fallback; do
+        kernel="$(path "/boot/vmlinuz-aura-$slot")"
+        [ -s "$kernel" ] && [ -s "$kernel.sig" ] || {
+            echo "Aura Secure Boot: signed $slot kernel alias or detached signature is missing." >&2
+            exit 1
+        }
+        initramfs="$(path "/boot/aura-initramfs-$slot.cpio.gz")"
+        if [ -e "$initramfs" ] || [ -e "$initramfs.sig" ]; then
+            [ -s "$initramfs" ] && [ -s "$initramfs.sig" ] || {
+                echo "Aura Secure Boot: signed $slot initramfs alias or detached signature is missing." >&2
+                exit 1
+            }
+        fi
+    done
+    # The configuration and its trust anchor are embedded in the firmware-
+    # signed GRUB EFI image. Do not generate an unsigned grub.cfg on disk.
+    printf 'Validated signed current/fallback kernel aliases for embedded GRUB policy.\n'
+    exit 0
+fi
 FSTAB="$(path /etc/fstab)"
 ARCH_FILE="$(path /etc/aura-kernel/architecture)"
 CMDLINE_FILE="$(path /etc/aura-kernel/cmdline)"

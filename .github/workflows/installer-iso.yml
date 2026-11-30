@@ -26,6 +26,12 @@ on:
       - "scripts/sign-efi-image.sh"
       - "scripts/verify-kernel-modules.sh"
       - "scripts/prepare-uefi-secureboot-key.sh"
+      - "scripts/prepare-grub-signing-key.sh"
+      - "scripts/prepare-qemu-secureboot-vars.sh"
+      - "scripts/build-signed-grub-efi.sh"
+      - "scripts/build-grub-image-in-container.sh"
+      - "tests/test_grub_signature_enforcement.py"
+      - "docs/decisions/0023-installed-grub-signature-enforcement.md"
       - "tests/test_kernel_module_signing.py"
       - "scripts/build-uefi-iso.sh"
       - "scripts/build-base-rootfs.sh"
@@ -67,6 +73,12 @@ on:
       - "scripts/sign-efi-image.sh"
       - "scripts/verify-kernel-modules.sh"
       - "scripts/prepare-uefi-secureboot-key.sh"
+      - "scripts/prepare-grub-signing-key.sh"
+      - "scripts/prepare-qemu-secureboot-vars.sh"
+      - "scripts/build-signed-grub-efi.sh"
+      - "scripts/build-grub-image-in-container.sh"
+      - "tests/test_grub_signature_enforcement.py"
+      - "docs/decisions/0023-installed-grub-signature-enforcement.md"
       - "tests/test_kernel_module_signing.py"
       - "scripts/build-uefi-iso.sh"
       - "scripts/build-base-rootfs.sh"
@@ -128,7 +140,8 @@ jobs:
             scripts/build-installer-initramfs.sh scripts/build-installed-kernel.sh \
             scripts/build-kernel-efi-iso.sh scripts/build-kernel-package.sh scripts/build-uefi-iso.sh \
             scripts/prepare-uefi-secureboot-key.sh scripts/sign-efi-image.sh \
-            scripts/verify-kernel-modules.sh scripts/ensure-ubuntu-apt-sources.sh
+            scripts/verify-kernel-modules.sh scripts/prepare-grub-signing-key.sh \
+            scripts/build-signed-grub-efi.sh scripts/build-grub-image-in-container.sh scripts/prepare-qemu-secureboot-vars.sh scripts/ensure-ubuntu-apt-sources.sh
           sh -n system/base/installer/init system/base/installer/install.sh \
             system/base/installer/rescue.sh system/base/installer/backup.sh \
             system/base/installer/restore.sh system/base/installer/verify-media.sh \
@@ -141,6 +154,7 @@ jobs:
           python3 -m unittest discover -s tests -p 'test_installer_signing.py' -v
           python3 -m unittest discover -s tests -p 'test_secure_boot.py' -v
           python3 -m unittest discover -s tests -p 'test_kernel_module_signing.py' -v
+          python3 -m unittest discover -s tests -p 'test_grub_signature_enforcement.py' -v
           python3 -m unittest discover -s tests -p 'test_kernel_package.py' -v
           python3 -m unittest discover -s tests -p 'test_kernel_lifecycle.py' -v
           python3 -m unittest discover -s tests -p 'test_base_rootfs.py' -v
@@ -165,9 +179,9 @@ jobs:
             -o Acquire::Queue-Mode=access \
             install -y \
             build-essential bc bison flex libelf-dev libssl-dev libncurses-dev \
-            git gnupg curl perl cpio gzip binutils file mtools xorriso openssl sbsigntool \
+            git gnupg curl perl cpio gzip binutils file mtools xorriso openssl sbsigntool grub-common \
             mmdebstrap qemu-user-static binfmt-support e2fsprogs kmod util-linux \
-            dosfstools python3-pexpect \
+            dosfstools python3-pexpect python3-virt-firmware \
             ${CROSS_PACKAGES} ${QEMU_PACKAGE} ${FIRMWARE_PACKAGES}
           sudo systemctl restart systemd-binfmt.service
           for target in aarch64 riscv64; do
@@ -230,6 +244,13 @@ jobs:
           AURA_UEFI_SECURE_BOOT_CERT_PEM: ${{ vars.AURA_UEFI_SECURE_BOOT_CERT_PEM }}
           AURA_UEFI_SECURE_BOOT_CERT_SHA256: ${{ vars.AURA_UEFI_SECURE_BOOT_CERT_SHA256 }}
         run: bash scripts/prepare-uefi-secureboot-key.sh "$RUNNER_TEMP/aura-uefi-secureboot"
+
+      - name: Prepare GRUB signature verification identity
+        env:
+          AURA_GRUB_SIGNING_PRIVATE_KEY_ASC: ${{ secrets.AURA_GRUB_SIGNING_PRIVATE_KEY_ASC }}
+          AURA_GRUB_SIGNING_PUBLIC_KEY_ASC: ${{ vars.AURA_GRUB_SIGNING_PUBLIC_KEY_ASC }}
+          AURA_GRUB_SIGNING_FINGERPRINT: ${{ vars.AURA_GRUB_SIGNING_FINGERPRINT }}
+        run: bash scripts/prepare-grub-signing-key.sh "$RUNNER_TEMP/aura-grub-signing"
 
       - name: Prepare verified Debian Trixie signing keyring
         run: |
@@ -298,6 +319,15 @@ jobs:
           AURA_SECURE_BOOT: "1"
         run: bash scripts/build-kernel-package.sh
 
+      - name: Build firmware-signed GRUB with mandatory kernel verification
+        if: matrix.target_arch == 'x86_64' || matrix.target_arch == 'aarch64'
+        env:
+          TARGET_ARCH: ${{ matrix.target_arch }}
+        run: |
+          bash scripts/build-signed-grub-efi.sh \
+            "$GITHUB_WORKSPACE/build/base-userspace/${{ matrix.target_arch }}/rootfs" \
+            "$GITHUB_WORKSPACE/build/grub-secureboot/${{ matrix.target_arch }}"
+
       - name: Assemble the installable UEFI ISO
         env:
           TARGET_ARCH: ${{ matrix.target_arch }}
@@ -318,14 +348,29 @@ jobs:
           actual_fingerprint="$(awk '{print $1}' "$iso.pub.fingerprint")"
           [[ "$actual_fingerprint" == "$expected_fingerprint" ]]
 
+      - name: Prepare owner-enrolled QEMU Secure Boot variables
+        if: matrix.target_arch == 'x86_64' || matrix.target_arch == 'aarch64'
+        env:
+          TARGET_ARCH: ${{ matrix.target_arch }}
+        run: |
+          bash scripts/prepare-qemu-secureboot-vars.sh \
+            "$TARGET_ARCH" "$RUNNER_TEMP/aura-qemu-secureboot"
+
       - name: Install to a second QEMU disk and boot without the ISO
         env:
           TARGET_ARCH: ${{ matrix.target_arch }}
         run: |
-          python3 scripts/test-installer-qemu.py \
-            --arch "${{ matrix.target_arch }}" \
-            --iso "$GITHUB_WORKSPACE/build/iso/aura-os-${{ matrix.target_arch }}-uefi.iso" \
-            --disk "$GITHUB_WORKSPACE/build/qemu-installer/aura-${{ matrix.target_arch }}-target.raw"
+          if [[ "$TARGET_ARCH" == "x86_64" || "$TARGET_ARCH" == "aarch64" ]]; then
+            python3 scripts/test-installer-qemu.py \
+              --arch "$TARGET_ARCH" --secure-boot \
+              --iso "$GITHUB_WORKSPACE/build/iso/aura-os-$TARGET_ARCH-uefi.iso" \
+              --disk "$GITHUB_WORKSPACE/build/qemu-installer/aura-$TARGET_ARCH-target.raw"
+          else
+            python3 scripts/test-installer-qemu.py \
+              --arch "$TARGET_ARCH" \
+              --iso "$GITHUB_WORKSPACE/build/iso/aura-os-$TARGET_ARCH-uefi.iso" \
+              --disk "$GITHUB_WORKSPACE/build/qemu-installer/aura-$TARGET_ARCH-target.raw"
+          fi
 
       - name: Upload ISO, disk metadata, logs, and build provenance
         if: always()
@@ -355,10 +400,14 @@ jobs:
             build/kernel-packages/${{ matrix.target_arch }}/*.deb
             build/qemu-installer/*.log
             build/qemu-installer/*.sfdisk
+            build/qemu-installer/*secureboot-vars.txt
           include-hidden-files: true
           if-no-files-found: warn
           retention-days: 14
 
-      - name: Remove transient UEFI Secure Boot private key
+      - name: Remove transient Secure Boot test material
         if: always()
-        run: rm -rf "$RUNNER_TEMP/aura-uefi-secureboot"
+        run: |
+          rm -rf "$RUNNER_TEMP/aura-uefi-secureboot"
+          rm -rf "$RUNNER_TEMP/aura-grub-signing"
+          rm -rf "$RUNNER_TEMP/aura-qemu-secureboot"

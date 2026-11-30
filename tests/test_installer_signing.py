@@ -127,6 +127,10 @@ class InstallerSigningTests(unittest.TestCase):
         )
         self.expected["secureboot/aura-uefi-db.cer"] = certificate_der.read_bytes()
         self.expected["secureboot/aura-uefi-db.fingerprint"] = fingerprint_file.read_bytes()
+        self.expected["boot/aura-grub-x86_64.efi"] = b"signed GRUB EFI payload"
+        (self.media / "boot/aura-grub-x86_64.efi").write_bytes(
+            self.expected["boot/aura-grub-x86_64.efi"]
+        )
         self._write_manifest()
         self._sign_manifest()
         return fingerprint_file
@@ -141,6 +145,16 @@ class InstallerSigningTests(unittest.TestCase):
         result = self._verify()
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("AURA_MEDIA_SIGNATURE_OK", result.stdout)
+
+    def test_secure_boot_media_without_signed_grub_is_rejected(self) -> None:
+        self._add_secure_boot_certificate()
+        self.expected.pop("boot/aura-grub-x86_64.efi")
+        (self.media / "boot/aura-grub-x86_64.efi").unlink()
+        self._write_manifest()
+        self._sign_manifest()
+        result = self._verify()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("unexpected or duplicate entries", result.stderr)
 
     def test_secure_boot_certificate_fingerprint_mismatch_is_rejected(self) -> None:
         fingerprint_file = self._add_secure_boot_certificate()
