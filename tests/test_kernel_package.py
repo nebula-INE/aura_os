@@ -91,15 +91,15 @@ class KernelPackageBuildTests(unittest.TestCase):
         fingerprint = hashlib.sha256(certificate_der.read_bytes()).hexdigest().upper()
         kernel_report = Path(str(self.kernel) + ".secureboot.txt")
         kernel_report.write_text(
-            f"Certificate DER SHA-256: {fingerprint}\\n"
-            "Verification: sbverify --cert passed\\n",
+            f"Certificate DER SHA-256: {fingerprint}\n"
+            "Verification: sbverify --cert passed\n",
             encoding="ascii",
         )
         module_report = self.root / "modules-signatures.txt"
         module_report.write_text(
-            f"Certificate DER SHA-256: {fingerprint}\\n"
-            "Signed modules: 1\\n"
-            "Module: kernel/test-driver.ko | signer=Aura test | signature=PKCS#7 | hash=sha256\\n",
+            f"Certificate DER SHA-256: {fingerprint}\n"
+            "Signed modules: 1\n"
+            "Module: kernel/test-driver.ko | signer=Aura test | signature=PKCS#7 | hash=sha256\n",
             encoding="ascii",
         )
         image, _meta = self.build(
