@@ -48,7 +48,7 @@ while IFS= read -r -d '' module; do
   printf 'Module: %s | signer=%s | signature=%s | hash=%s\n' \
     "$relative_path" "$signer" "$signature_id" "$hash_algorithm" >> "$TMP_REPORT"
   SIGNED_COUNT=$((SIGNED_COUNT + 1))
-done < <(find "$MODULE_ROOT" -type f \\( -name '*.ko' -o -name '*.ko.xz' -o -name '*.ko.zst' -o -name '*.ko.gz' \\) -print0 | sort -z)
+done < <(find "$MODULE_ROOT" -type f \( -name '*.ko' -o -name '*.ko.xz' -o -name '*.ko.zst' -o -name '*.ko.gz' \) -print0 | sort -z)
 
 printf 'Signed modules: %s\n' "$SIGNED_COUNT" >> "$TMP_REPORT"
 chmod 0644 "$TMP_REPORT"
