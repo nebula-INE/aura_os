@@ -142,11 +142,11 @@ class AuraBenchmarkTests(unittest.TestCase):
         baseline = self.root / "baseline-arch.tsv"
         candidate = self.root / "candidate-arch.tsv"
         baseline.write_text(
-            "# aura-benchmark-v1\\nmetric\\tvalue\\narchitecture\\tx86_64\\n",
+            "# aura-benchmark-v1\nmetric\tvalue\narchitecture\tx86_64\n",
             encoding="utf-8",
         )
         candidate.write_text(
-            "# aura-benchmark-v1\\nmetric\\tvalue\\narchitecture\\taarch64\\n",
+            "# aura-benchmark-v1\nmetric\tvalue\narchitecture\taarch64\n",
             encoding="utf-8",
         )
         result = self._run("compare", str(baseline), str(candidate))
