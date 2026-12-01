@@ -26,6 +26,7 @@ DESKTOP_REQUIRED_PACKAGES = {
 }
 REQUIRED_PACKAGES = {
     "apt",
+    "gpgv",
     "dbus",
     "debian-archive-keyring",
     "dpkg",
