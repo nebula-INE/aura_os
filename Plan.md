@@ -2,7 +2,7 @@
 
 > Status: Active bring-up
 > Project: aura_os
-> Last updated: 2026-11-30
+> Last updated: 2026-12-01
 
 ## 1. Vision
 
@@ -98,8 +98,7 @@ A custom kernel is out of initial scope. Reconsidering that decision would requi
 - [ ] Establish repository layout, conventions, and pinned toolchains.
 - [x] Add CI for the initial pinned x86-64 Linux kernel build.
 - [x] Add CI for base userspace builds and three-architecture QEMU boot/integration smoke tests. Formatting and static-analysis policy remains a separate follow-up.
-- [x] Add a dependency-light benchmark collector and repeatable capture/comparison protocol (`scripts/aura-benchmark.sh`; [performance benchmark guide](docs/performance-benchmark.md)).
-- [ ] Capture initial Linux baselines on each reference architecture and compare them with Linux Mint on identical hardware.
+- [ ] Define a benchmark harness and capture initial Linux baselines on each reference architecture.
 - [ ] Record idle-service, memory, CPU, startup, and I/O measurements before tuning.
 
 **Exit criteria:** documented Linux kernel policy, defined platform profiles, a reproducible x86-64 kernel build, and a verified QEMU first boot.
@@ -151,7 +150,7 @@ A custom kernel is out of initial scope. Reconsidering that decision would requi
 
 ### Phase 3 — Hardware enablement
 
-- [ ] Maintain a hardware compatibility matrix per architecture.
+- [x] Maintain a machine-readable hardware compatibility matrix for x86-64, AArch64, and RV64GC, with QEMU evidence and explicit physical-device gaps (`hardware/compatibility-matrix.json`; `docs/hardware-compatibility.md`). This completes support-status tracking only; physical reference-device validation remains open.
 - [ ] Validate storage, USB/input, display, networking, audio, and power by priority.
 - [x] Add optional desktop Wi-Fi management with iwd/iwctl, regulatory data, and systemd-networkd DHCP on x86-64, AArch64, and RV64GC build profiles; physical radio/firmware validation remains pending.
 - [ ] Prefer upstream Linux drivers when using Linux.
