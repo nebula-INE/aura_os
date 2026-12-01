@@ -1,0 +1,40 @@
+name: Aura hardware compatibility matrix
+
+on:
+  push:
+    paths:
+      - "hardware/compatibility-matrix.json"
+      - "scripts/validate-hardware-compatibility.py"
+      - "tests/test_hardware_compatibility.py"
+      - "docs/hardware-compatibility.md"
+      - ".github/workflows/hardware-compatibility.yml"
+  pull_request:
+    paths:
+      - "hardware/compatibility-matrix.json"
+      - "scripts/validate-hardware-compatibility.py"
+      - "tests/test_hardware_compatibility.py"
+      - "docs/hardware-compatibility.md"
+      - ".github/workflows/hardware-compatibility.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: hardware-compatibility-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  validate:
+    name: Validate hardware support claims
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Check out Aura OS
+        uses: actions/checkout@v4
+
+      - name: Validate machine-readable matrix
+        run: |
+          python3 -m py_compile scripts/validate-hardware-compatibility.py
+          python3 scripts/validate-hardware-compatibility.py
+          python3 -m unittest discover -s tests -p 'test_hardware_compatibility.py' -v
