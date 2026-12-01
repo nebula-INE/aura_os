@@ -151,6 +151,19 @@ class InstallerContractTests(unittest.TestCase):
         for loader in ("BOOTX64.EFI", "BOOTAA64.EFI", "BOOTRISCV64.EFI"):
             self.assertIn(loader, installer)
 
+    def test_secure_boot_installer_installs_and_verifies_the_signed_external_menu(self) -> None:
+        installer = self.read("system/base/installer/install.sh")
+        verifier = self.read("system/base/installer/verify-media.sh")
+        generator = self.read("system/base/kernel/update-grub-menu")
+        grub_builder = self.read("scripts/build-signed-grub-efi.sh")
+        package_builder = self.read("scripts/build-kernel-package.sh")
+        self.assertIn('install -m 0644 "$SIGNED_GRUB_CONFIG" "$ROOT_MNT/boot/grub/aura-grub.cfg"', installer)
+        self.assertIn('install -m 0644 "$SIGNED_GRUB_CONFIG.sig" "$ROOT_MNT/boot/grub/aura-grub.cfg.sig"', installer)
+        self.assertIn('configfile /boot/grub/aura-grub.cfg', grub_builder)
+        self.assertIn('secureboot_menu_signature', verifier)
+        self.assertIn('gpgv --keyring "$GRUB_PUBLIC_KEY" "$GRUB_CONFIG.sig" "$GRUB_CONFIG"', generator)
+        self.assertIn('grub-trusted-key.gpg', package_builder)
+
     def test_installer_adds_a_separate_authenticated_recovery_entry(self) -> None:
         installer = self.read("system/base/installer/install.sh")
         generator = self.read("system/base/kernel/update-grub-menu")

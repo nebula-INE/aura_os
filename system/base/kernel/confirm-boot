@@ -7,9 +7,50 @@ KNOWN_GOOD="$(path /var/lib/aura-kernel/known-good)"
 [ -s "$PENDING" ] || exit 0
 VERSION="$(sed -n '1p' "$PENDING")"
 [ -n "$VERSION" ] || exit 1
-[ "$(uname -r)" = "$VERSION" ] || exit 0
-command -v grub-set-default >/dev/null 2>&1 || { echo "Aura kernel: cannot confirm candidate; grub-set-default is unavailable." >&2; exit 1; }
-grub-set-default "aura-$VERSION"
+RUNNING_VERSION="$(uname -r)"
+SECURE_BOOT_MARKER="$(path /etc/aura-kernel/secureboot)"
+if [ "$RUNNING_VERSION" != "$VERSION" ]; then
+    if [ -f "$SECURE_BOOT_MARKER" ] && [ -s "$KNOWN_GOOD" ] &&
+       [ "$RUNNING_VERSION" = "$(sed -n '1p' "$KNOWN_GOOD")" ]; then
+        # GRUB signature enforcement intentionally avoids a mutable grubenv.
+        # If the operator selected the fallback entry, make that verified
+        # kernel the new current alias and clear the failed candidate.
+        copy_signed_pair() {
+            source_file="$1"
+            target_file="$2"
+            [ -s "$source_file" ] && [ -s "$source_file.sig" ] || {
+                echo "Aura kernel: fallback file or signature is missing: $source_file" >&2
+                exit 1
+            }
+            install -m 0644 "$source_file" "$target_file"
+            install -m 0644 "$source_file.sig" "$target_file.sig"
+        }
+        copy_signed_pair \
+            "$(path "/boot/vmlinuz-aura-$RUNNING_VERSION")" \
+            "$(path /boot/vmlinuz-aura-current)"
+        fallback_config="$(path "/usr/share/aura-kernel/$RUNNING_VERSION.conf")"
+        [ -s "$fallback_config" ] || { echo "Aura kernel: fallback metadata is missing." >&2; exit 1; }
+        fallback_mode="$(sed -n 's/^AURA_INITRAMFS_MODE=//p' "$fallback_config")"
+        case "$fallback_mode" in
+            external)
+                copy_signed_pair \
+                    "$(path "/boot/aura-initramfs-$RUNNING_VERSION.cpio.gz")" \
+                    "$(path /boot/aura-initramfs-current.cpio.gz)"
+                ;;
+            embedded) ;;
+            *) echo "Aura kernel: invalid fallback initramfs mode." >&2; exit 1 ;;
+        esac
+        MENU_GENERATOR="$(path /usr/lib/aura-kernel/update-grub-menu)"
+        [ -x "$MENU_GENERATOR" ] && "$MENU_GENERATOR"
+        rm -f "$PENDING"
+        printf 'Aura kernel candidate %s failed; signed fallback %s is now current.\n' "$VERSION" "$RUNNING_VERSION"
+    fi
+    exit 0
+fi
+if [ ! -f "$SECURE_BOOT_MARKER" ]; then
+    command -v grub-set-default >/dev/null 2>&1 || { echo "Aura kernel: cannot confirm candidate; grub-set-default is unavailable." >&2; exit 1; }
+    grub-set-default "aura-$VERSION"
+fi
 mkdir -p "$(path /var/lib/aura-kernel)"
 printf '%s\n' "$VERSION" > "$KNOWN_GOOD.tmp"
 chmod 0600 "$KNOWN_GOOD.tmp"

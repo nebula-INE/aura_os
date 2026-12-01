@@ -127,6 +127,17 @@ class InstallerSigningTests(unittest.TestCase):
         )
         self.expected["secureboot/aura-uefi-db.cer"] = certificate_der.read_bytes()
         self.expected["secureboot/aura-uefi-db.fingerprint"] = fingerprint_file.read_bytes()
+        self.expected["boot/aura-grub-x86_64.efi"] = b"signed GRUB EFI payload"
+        self.expected["boot/aura-grub-x86_64.cfg"] = b"signed external GRUB menu"
+        self.expected["boot/aura-grub-x86_64.cfg.sig"] = b"detached GRUB menu signature"
+        for relative in (
+            "boot/aura-grub-x86_64.efi",
+            "boot/aura-grub-x86_64.cfg",
+            "boot/aura-grub-x86_64.cfg.sig",
+        ):
+            payload_path = self.media / relative
+            payload_path.parent.mkdir(parents=True, exist_ok=True)
+            payload_path.write_bytes(self.expected[relative])
         self._write_manifest()
         self._sign_manifest()
         return fingerprint_file
@@ -141,6 +152,26 @@ class InstallerSigningTests(unittest.TestCase):
         result = self._verify()
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("AURA_MEDIA_SIGNATURE_OK", result.stdout)
+
+    def test_secure_boot_media_without_signed_grub_is_rejected(self) -> None:
+        self._add_secure_boot_certificate()
+        self.expected.pop("boot/aura-grub-x86_64.efi")
+        (self.media / "boot/aura-grub-x86_64.efi").unlink()
+        self._write_manifest()
+        self._sign_manifest()
+        result = self._verify()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("unexpected or duplicate entries", result.stderr)
+
+    def test_secure_boot_media_without_signed_menu_is_rejected(self) -> None:
+        self._add_secure_boot_certificate()
+        self.expected.pop("boot/aura-grub-x86_64.cfg.sig")
+        (self.media / "boot/aura-grub-x86_64.cfg.sig").unlink()
+        self._write_manifest()
+        self._sign_manifest()
+        result = self._verify()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("unexpected or duplicate entries", result.stderr)
 
     def test_secure_boot_certificate_fingerprint_mismatch_is_rejected(self) -> None:
         fingerprint_file = self._add_secure_boot_certificate()

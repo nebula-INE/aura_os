@@ -1,6 +1,6 @@
 # ADR 0022: Sign installed EFI kernels and enforce kernel-module signatures
 
-- **Status:** Implemented as a build/package stage; firmware-to-userspace enforcement remains open
+- **Status:** Installed kernel and module signing implemented; GRUB file-verification handoff is defined in ADR 0023; firmware-on runtime validation remains open
 - **Date:** 2026-11-30
 - **Scope:** Signing of versioned installed kernels and their loadable modules on x86-64, AArch64, and RV64GC
 
@@ -8,7 +8,7 @@
 
 ADR 0021 established a dedicated RSA-3072 X.509 identity for EFI-stub Authenticode signatures on boot media. The installed kernel is a separate EFI-stub build packaged as a versioned Debian package, and its module tree is packaged alongside it. Signing only the installer kernel leaves the installed kernel and module artifacts without equivalent provenance.
 
-A signed kernel alone is not an end-to-end Secure Boot chain. Firmware must first authenticate the installed bootloader, and that bootloader must enforce signatures on every executable it loads. In this repository the installed GRUB chain and the external initramfs are not yet authenticated or runtime-tested.
+A signed kernel alone is not an end-to-end Secure Boot chain. Firmware must authenticate the installed bootloader, and that bootloader must enforce signatures on every file it loads. ADR 0023 defines the installed GRUB trust chain and adds detached signatures for the external initramfs; firmware-on runtime validation remains a separate gate.
 
 ## Decision
 
@@ -29,17 +29,16 @@ A signed kernel alone is not an end-to-end Secure Boot chain. Firmware must firs
 
 `CONFIG_MODULE_SIG_FORCE=y` makes the built kernel reject unsigned modules and modules signed by an untrusted key. This policy applies even when firmware Secure Boot is disabled. Third-party or locally built modules must therefore be signed by a trusted module-signing identity before they can be loaded.
 
-This stage does **not** enable Secure Boot for an installed Aura system. The installed GRUB EFI executable, GRUB's verification policy, the external initramfs, GRUB configuration, and the complete firmware-to-kernel handoff are not yet authenticated as a chain. The installer must continue to document that Secure Boot is to be disabled before the first installed-system boot. The public certificate being present on disk is not equivalent to enrollment in firmware db or MOK.
+Together with ADR 0023, this stage provides a build/install path for an Authenticode-signed GRUB EFI image which embeds a GPG verification key, plus signed installed kernels and initramfs files. It still does **not** establish production Secure Boot support: firmware acceptance of the installed GRUB with the owner certificate enrolled has not yet been validated on QEMU or physical reference hardware. The installer must continue to document that Secure Boot is to be disabled before the first installed-system boot until that runtime gate passes. The public certificate being present on disk is not equivalent to enrollment in firmware db or MOK.
 
 Offline signature verification in CI is not firmware runtime validation. No RISC-V firmware acceptance is claimed.
 
 ## Required next milestones
 
-1. Select and implement a maintained installed bootloader trust model (for example, a supported shim/MOK chain or an owner-signed GRUB that enforces verification).
-2. Authenticate the installed GRUB executable, configuration policy, kernel, and external initramfs; fail closed if any required signature is absent or invalid.
-3. Integrate signed APT kernel updates and one-boot rollback with key availability, key rotation, revocation, and recovery procedures.
-4. Add enrolled-key QEMU firmware tests for x86-64 and AArch64, followed by tests on physical reference devices. Keep RISC-V firmware acceptance a separate gate.
-5. Do not advertise installed-system Secure Boot support until the full chain has passed those tests.
+1. Complete and validate the owner-signed GRUB path specified in ADR 0023, including strict file-signature enforcement and the current/fallback boot alias workflow.
+2. Add enrolled-key QEMU firmware tests for x86-64 and AArch64, followed by tests on physical reference devices. Keep RISC-V firmware acceptance a separate gate.
+3. Integrate signed APT kernel updates and manual fallback recovery with key availability, key rotation, revocation, and rescue procedures.
+4. Do not advertise installed-system Secure Boot support until the full chain has passed firmware-on and physical-device tests.
 
 ## Verification reference
 

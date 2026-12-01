@@ -189,8 +189,9 @@ A custom kernel is out of initial scope. Reconsidering that decision would requi
 - [ ] Provision the persistent release key through GitHub Secret/Variable and publish its fingerprint through an independent channel before trusted releases.
 - [x] Add dedicated RSA/X.509 Authenticode signing and offline verification for EFI-stub boot media, with isolated ephemeral CI and persistent release key paths (ADR 0021).
 - [x] Sign versioned installed EFI-stub kernels and enforce signed loadable modules using the same X.509 identity; package the public certificate and signature reports (ADR 0022). CI verifies signatures offline for all three targets.
-- [ ] Select and validate the installed GRUB + initramfs trust chain; Secure Boot still must be disabled before the first installed-system boot.
-- [ ] Validate owner-key enrollment and firmware Secure Boot boot tests on x86-64 and AArch64. RISC-V firmware support remains separately unverified.
+- [x] Build Authenticode-signed GRUB EFI images for x86-64/AArch64 with an embedded OpenPGP trust key and a signature-enforcing bootstrap; install a separately signed menu and sign the versioned kernel/external initramfs files (ADR 0023).
+- [ ] Validate UEFI owner-key enrollment and the installed boot chain with Secure Boot enabled in QEMU and on physical x86-64/AArch64 reference systems. Until those tests pass, keep Secure Boot disabled after installation.
+- [ ] Implement/validate the equivalent installed boot chain for RISC-V after selecting supported firmware. RISC-V firmware support remains unclaimed.
 - [ ] Harden default services, permissions, and network exposure.
 - [ ] Establish vulnerability tracking and kernel/userspace update cadence.
 - [ ] Validate `apt upgrade` of `aura-kernel`, matched initramfs deployment, GRUB regeneration, failed-candidate fallback, and previous-kernel rollback on x86-64, AArch64, and RV64GC.
@@ -441,3 +442,4 @@ Adjust this structure to the selected kernel and build system. Do not create emp
 - [x] Add multi-architecture QEMU coverage that corrupts and restores both root and EFI sentinels.
 - [ ] Run full CI and review the restore flow before marking the stacked PR ready.
 - [x] Add `restore.sh --verify-only` to validate backup compatibility without writable mounts or media changes.
+- [x] Installed x86-64/AArch64 GRUB EFI is owner-signed, embeds an OpenPGP trust key, and loads a detached-signed external menu; kernel/initramfs signatures are enforced with CLI, menu editing, and rescue mode disabled. Use the pinned GRUB 2.14-5 build toolchain. Firmware-on QEMU validation remains open.

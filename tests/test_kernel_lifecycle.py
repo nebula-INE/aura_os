@@ -129,6 +129,57 @@ class KernelLifecycleTests(unittest.TestCase):
         )
         self.assertFalse(any(line.startswith("default:") for line in self.log_lines()))
 
+    def test_secure_boot_activation_stages_signed_current_and_fallback_aliases(self) -> None:
+        (self.root / "etc/aura-kernel").mkdir(parents=True)
+        (self.root / "etc/aura-kernel/secureboot").write_text("enabled\n", encoding="ascii")
+        for version in ("6.18.63", "6.18.64"):
+            (self.root / "boot" / f"vmlinuz-aura-{version}.sig").write_bytes(
+                f"signature-{version}".encode("ascii")
+            )
+            (self.root / "usr/share/aura-kernel" / f"{version}.conf").write_text(
+                "AURA_KERNEL_ARCH=x86_64\nAURA_INITRAMFS_MODE=external\nAURA_KERNEL_MODULES=0\n",
+                encoding="ascii",
+            )
+            (self.root / "boot" / f"aura-initramfs-{version}.cpio.gz").write_bytes(
+                f"initrd-{version}".encode("ascii")
+            )
+            (self.root / "boot" / f"aura-initramfs-{version}.cpio.gz.sig").write_bytes(
+                f"initrd-signature-{version}".encode("ascii")
+            )
+        result = self.run_script(ACTIVATE)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        boot = self.root / "boot"
+        self.assertEqual((boot / "vmlinuz-aura-current").read_bytes(), b"candidate")
+        self.assertEqual((boot / "vmlinuz-aura-current.sig").read_bytes(), b"signature-6.18.64")
+        self.assertEqual((boot / "vmlinuz-aura-fallback").read_bytes(), b"known-good")
+        self.assertEqual((boot / "vmlinuz-aura-fallback.sig").read_bytes(), b"signature-6.18.63")
+        self.assertEqual((boot / "aura-initramfs-current.cpio.gz").read_bytes(), b"initrd-6.18.64")
+        self.assertEqual((boot / "aura-initramfs-fallback.cpio.gz").read_bytes(), b"initrd-6.18.63")
+        self.assertFalse((boot / "grub/grubenv").exists())
+        self.assertFalse(any(line.startswith("reboot:") for line in self.log_lines()))
+
+    def test_secure_boot_manual_fallback_selection_restores_current_alias(self) -> None:
+        (self.root / "etc/aura-kernel").mkdir(parents=True)
+        (self.root / "etc/aura-kernel/secureboot").write_text("enabled\n", encoding="ascii")
+        (self.root / "var/lib/aura-kernel/pending").write_text("6.18.64\n", encoding="ascii")
+        (self.root / "boot/vmlinuz-aura-6.18.63.sig").write_bytes(b"known-good-signature")
+        (self.root / "boot/aura-initramfs-6.18.63.cpio.gz").write_bytes(b"known-good-initrd")
+        (self.root / "boot/aura-initramfs-6.18.63.cpio.gz.sig").write_bytes(b"known-good-initrd-signature")
+        (self.root / "usr/share/aura-kernel/6.18.63.conf").write_text(
+            "AURA_KERNEL_ARCH=x86_64\nAURA_INITRAMFS_MODE=external\nAURA_KERNEL_MODULES=0\n",
+            encoding="ascii",
+        )
+        (self.root / "boot/vmlinuz-aura-current").write_bytes(b"failed-candidate")
+        (self.root / "boot/vmlinuz-aura-current.sig").write_bytes(b"failed-candidate-signature")
+        result = self.run_script(CONFIRM, FAKE_UNAME_RELEASE="6.18.63")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertFalse((self.root / "var/lib/aura-kernel/pending").exists())
+        self.assertEqual((self.root / "boot/vmlinuz-aura-current").read_bytes(), b"known-good")
+        self.assertEqual((self.root / "boot/vmlinuz-aura-current.sig").read_bytes(), b"known-good-signature")
+        self.assertEqual((self.root / "boot/aura-initramfs-current.cpio.gz").read_bytes(), b"known-good-initrd")
+        self.assertIn("menu:update", self.log_lines())
+        self.assertIn("signed fallback 6.18.63 is now current", result.stdout)
+
     def test_candidate_kernel_boot_confirms_new_saved_default(self) -> None:
         (self.root / "var/lib/aura-kernel/pending").write_text(
             "6.18.64\n", encoding="ascii"

@@ -51,7 +51,11 @@ SECURE_BOOT_REPORT="$KERNEL_IMAGE.secureboot.txt"
 MODULE_SIGNATURE_REPORT="${MODULE_SIGNATURE_REPORT:-$ROOT_DIR/build/kernel-installed/$TARGET_ARCH/modules-signatures.txt}"
 SECURE_BOOT_CERT_DER_FILE="${AURA_UEFI_SECURE_BOOT_CERT_DER_FILE:-}"
 SECURE_BOOT_CERT_SHA256="${AURA_UEFI_SECURE_BOOT_CERT_SHA256:-}"
+GRUB_SIGNING_HOME="${AURA_GRUB_SIGNING_GNUPGHOME:-}"
+GRUB_SIGNING_KEY_ID="${AURA_GRUB_SIGNING_KEY_ID:-}"
+GRUB_PUBLIC_KEY_FILE="${AURA_GRUB_PUBLIC_KEY_FILE:-}"
 SECURE_BOOT_FINGERPRINT=""
+GRUB_FILE_SIGNATURES=0
 case "$AURA_SECURE_BOOT" in
   0) ;;
   1)
@@ -81,6 +85,20 @@ case "$AURA_SECURE_BOOT" in
       echo "error: kernel-module signature report uses a different certificate." >&2
       exit 1
     }
+    case "$TARGET_ARCH" in
+      x86_64|aarch64)
+        [[ -d "$GRUB_SIGNING_HOME" && -n "$GRUB_SIGNING_KEY_ID" && -s "$GRUB_PUBLIC_KEY_FILE" ]] || {
+          echo "error: GRUB OpenPGP signing identity is missing for $TARGET_ARCH." >&2
+          exit 1
+        }
+        command -v gpg >/dev/null 2>&1 && command -v gpgv >/dev/null 2>&1 || {
+          echo "error: GPG tools are required for signed GRUB boot files." >&2
+          exit 1
+        }
+        GRUB_FILE_SIGNATURES=1
+        ;;
+      riscv64) ;;
+    esac
     signed_modules="$(awk -F': ' '$1 == "Signed modules" { print $2; exit }' "$MODULE_SIGNATURE_REPORT")"
     [[ "$signed_modules" =~ ^[0-9]+$ ]] || {
       echo "error: kernel-module report has no valid signed-module count." >&2
@@ -111,6 +129,14 @@ mkdir -p "$META_ROOT/DEBIAN" "$META_ROOT/usr/share/aura-kernel" "$META_ROOT/usr/
 mkdir -p "$META_ROOT/etc/systemd/system/multi-user.target.wants"
 
 install -m 0644 "$KERNEL_IMAGE" "$IMAGE_ROOT/boot/vmlinuz-aura-$KERNEL_RELEASE"
+if [[ "$GRUB_FILE_SIGNATURES" == "1" ]]; then
+  GNUPGHOME="$GRUB_SIGNING_HOME" gpg --batch --yes --digest-algo SHA256 --local-user "$GRUB_SIGNING_KEY_ID" \
+    --detach-sign --output "$IMAGE_ROOT/boot/vmlinuz-aura-$KERNEL_RELEASE.sig" \
+    "$IMAGE_ROOT/boot/vmlinuz-aura-$KERNEL_RELEASE"
+  GNUPGHOME="$GRUB_SIGNING_HOME" gpgv --keyring "$GRUB_PUBLIC_KEY_FILE" \
+    "$IMAGE_ROOT/boot/vmlinuz-aura-$KERNEL_RELEASE.sig" \
+    "$IMAGE_ROOT/boot/vmlinuz-aura-$KERNEL_RELEASE" >/dev/null
+fi
 if [[ "$AURA_SECURE_BOOT" == "1" ]]; then
   mkdir -p "$IMAGE_ROOT/usr/share/aura-kernel/secureboot"
   install -m 0644 "$SECURE_BOOT_REPORT" \
@@ -123,10 +149,25 @@ if [[ "$AURA_SECURE_BOOT" == "1" ]]; then
 AURA_SECURE_BOOT_KERNEL=1
 AURA_SECURE_BOOT_MODULES=$MODULES_ENABLED
 AURA_SECURE_BOOT_CERT_SHA256=$SECURE_BOOT_FINGERPRINT
+AURA_SECURE_BOOT_GRUB=$GRUB_FILE_SIGNATURES
 CONF
+  if [[ "$GRUB_FILE_SIGNATURES" == "1" ]]; then
+    install -m 0644 "$GRUB_PUBLIC_KEY_FILE" \
+      "$IMAGE_ROOT/usr/share/aura-kernel/secureboot/grub-trusted-key.gpg"
+    printf '%s\n' "$GRUB_SIGNING_KEY_ID" > \
+      "$IMAGE_ROOT/usr/share/aura-kernel/secureboot/grub-trusted-key.fingerprint"
+  fi
 fi
 if [[ "$INITRAMFS_MODE" == external ]]; then
   install -m 0644 "$INITRAMFS_IMAGE" "$IMAGE_ROOT/boot/aura-initramfs-$KERNEL_RELEASE.cpio.gz"
+  if [[ "$GRUB_FILE_SIGNATURES" == "1" ]]; then
+    GNUPGHOME="$GRUB_SIGNING_HOME" gpg --batch --yes --digest-algo SHA256 --local-user "$GRUB_SIGNING_KEY_ID" \
+      --detach-sign --output "$IMAGE_ROOT/boot/aura-initramfs-$KERNEL_RELEASE.cpio.gz.sig" \
+      "$IMAGE_ROOT/boot/aura-initramfs-$KERNEL_RELEASE.cpio.gz"
+    GNUPGHOME="$GRUB_SIGNING_HOME" gpgv --keyring "$GRUB_PUBLIC_KEY_FILE" \
+      "$IMAGE_ROOT/boot/aura-initramfs-$KERNEL_RELEASE.cpio.gz.sig" \
+      "$IMAGE_ROOT/boot/aura-initramfs-$KERNEL_RELEASE.cpio.gz" >/dev/null
+  fi
 fi
 if [[ "$MODULES_ENABLED" == "1" ]]; then
   mkdir -p "$IMAGE_ROOT/lib/modules"
@@ -165,7 +206,7 @@ Section: kernel
 Priority: optional
 Architecture: all
 Maintainer: Aura OS
-Depends: $IMAGE_PACKAGE (= $PACKAGE_VERSION), apt, grub2-common, systemd
+Depends: $IMAGE_PACKAGE (= $PACKAGE_VERSION), apt, gpgv, grub2-common, systemd
 Description: Aura OS kernel lifecycle and GRUB integration
  Installs the versioned-kernel menu generator and first-boot health
  confirmation service. Previous kernel image packages are retained for

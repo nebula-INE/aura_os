@@ -50,7 +50,7 @@ def make_rootfs(root: Path, target_arch: str = "x86_64") -> None:
     (root / "var/lib/dpkg/status").write_text(
         "\n\n".join(
             f"Package: {name}\nStatus: install ok installed"
-            for name in sorted({"apt", "dbus", "debian-archive-keyring", "dpkg", "fdisk", "grub2-common", "gzip", "kmod", "libc6", "openssl", "passwd", "sudo", "systemd", "systemd-resolved", "systemd-sysv", "systemd-timesyncd", "tar", "udev"})
+            for name in sorted({"apt", "gpgv", "dbus", "debian-archive-keyring", "dpkg", "fdisk", "grub2-common", "gzip", "kmod", "libc6", "openssl", "passwd", "sudo", "systemd", "systemd-resolved", "systemd-sysv", "systemd-timesyncd", "tar", "udev"})
         ) + "\n",
         encoding="utf-8",
     )

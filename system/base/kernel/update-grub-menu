@@ -2,6 +2,37 @@
 set -eu
 ROOT="${AURA_ROOT:-}"
 path() { printf '%s%s' "$ROOT" "$1"; }
+if [ -f "$(path /etc/aura-kernel/secureboot)" ]; then
+    GRUB_CONFIG="$(path /boot/grub/aura-grub.cfg)"
+    GRUB_PUBLIC_KEY="$(path /usr/share/aura-kernel/secureboot/grub-trusted-key.gpg)"
+    [ -s "$GRUB_CONFIG" ] && [ -s "$GRUB_CONFIG.sig" ] && [ -s "$GRUB_PUBLIC_KEY" ] || {
+        echo "Aura Secure Boot: signed external GRUB menu, signature, or trust key is missing." >&2
+        exit 1
+    }
+    command -v gpgv >/dev/null 2>&1 || {
+        echo "Aura Secure Boot: gpgv is unavailable; refusing to trust the GRUB menu." >&2
+        exit 1
+    }
+    gpgv --keyring "$GRUB_PUBLIC_KEY" "$GRUB_CONFIG.sig" "$GRUB_CONFIG" >/dev/null
+    for slot in current fallback; do
+        kernel="$(path "/boot/vmlinuz-aura-$slot")"
+        [ -s "$kernel" ] && [ -s "$kernel.sig" ] || {
+            echo "Aura Secure Boot: signed $slot kernel alias or detached signature is missing." >&2
+            exit 1
+        }
+        gpgv --keyring "$GRUB_PUBLIC_KEY" "$kernel.sig" "$kernel" >/dev/null
+        initramfs="$(path "/boot/aura-initramfs-$slot.cpio.gz")"
+        if [ -e "$initramfs" ] || [ -e "$initramfs.sig" ]; then
+            [ -s "$initramfs" ] && [ -s "$initramfs.sig" ] || {
+                echo "Aura Secure Boot: signed $slot initramfs alias or detached signature is missing." >&2
+                exit 1
+            }
+            gpgv --keyring "$GRUB_PUBLIC_KEY" "$initramfs.sig" "$initramfs" >/dev/null
+        fi
+    done
+    printf 'Validated signed GRUB menu and current/fallback kernel aliases.\n'
+    exit 0
+fi
 FSTAB="$(path /etc/fstab)"
 ARCH_FILE="$(path /etc/aura-kernel/architecture)"
 CMDLINE_FILE="$(path /etc/aura-kernel/cmdline)"
