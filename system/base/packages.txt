@@ -6,6 +6,7 @@ dbus
 systemd-resolved
 systemd-timesyncd
 apt
+gpgv
 dpkg
 udev
 kmod
