@@ -1,0 +1,343 @@
+{
+  "schema_version": 1,
+  "reviewed_on": "2026-12-01",
+  "support_policy": {
+    "architecture_level": "QEMU validation is emulator-profile evidence, not physical-device support.",
+    "physical_support_requires": [
+      "A named physical reference device and hardware revision",
+      "Firmware and boot configuration recorded",
+      "A successful boot and usable-device test on that device",
+      "A dated test report with kernel, userspace, and peripheral details"
+    ],
+    "never_infer_from": [
+      "Successful compilation alone",
+      "QEMU boot or virtual-device tests",
+      "A headless compositor test",
+      "A firmware profile on a different board"
+    ]
+  },
+  "architectures": [
+    {
+      "id": "x86_64",
+      "debian_arch": "amd64",
+      "physical_support": {
+        "status": "not_tested",
+        "reference_devices": [],
+        "note": "No physical x86-64 reference device has been validated for Aura OS yet."
+      },
+      "qemu_profiles": [
+        {
+          "id": "first-userspace",
+          "purpose": "Kernel and initramfs first-userspace smoke test",
+          "qemu_binary": "qemu-system-x86_64",
+          "machine": "q35",
+          "cpu_model": "qemu64",
+          "acceleration": "tcg",
+          "memory_mib": 1024,
+          "vcpus": 2,
+          "firmware": "OVMF UEFI; standalone GRUB loads the Linux kernel and initramfs",
+          "boot_method": "UEFI removable-media path",
+          "console": "ttyS0",
+          "devices": ["GPT/FAT32 virtual ESP", "ICH9 AHCI + IDE disk"]
+        },
+        {
+          "id": "persistent-rootfs",
+          "purpose": "Persistent Debian rootfs, systemd, first-user, and network smoke tests",
+          "qemu_binary": "qemu-system-x86_64",
+          "machine": "q35",
+          "cpu_model": "qemu64",
+          "acceleration": "tcg",
+          "memory_mib": 2048,
+          "vcpus": 2,
+          "firmware": "Direct Linux kernel loader; this test does not exercise UEFI",
+          "boot_method": "Direct kernel + initramfs; root selected by ext4 UUID",
+          "console": "ttyS0",
+          "devices": ["virtio-blk-pci root disk", "virtio-net-pci", "QEMU user-mode dual-stack network"]
+        },
+        {
+          "id": "uefi-iso",
+          "purpose": "Bootable multi-architecture UEFI ISO smoke test",
+          "qemu_binary": "qemu-system-x86_64",
+          "machine": "q35",
+          "cpu_model": "qemu64",
+          "acceleration": "tcg",
+          "memory_mib": 1024,
+          "vcpus": 2,
+          "firmware": "OVMF UEFI with disposable variable store",
+          "boot_method": "UEFI El Torito virtual CD-ROM",
+          "console": "ttyS0",
+          "devices": ["ICH9 AHCI + virtual IDE CD-ROM"]
+        }
+      ],
+      "capabilities": [
+        {
+          "id": "kernel-first-userspace",
+          "status": "qemu_validated",
+          "profile": "first-userspace",
+          "evidence": ["scripts/test-kernel-qemu.sh", ".github/workflows/kernel-build.yml"],
+          "scope": "The kernel reaches the test initramfs and emits the required success markers. This is not a general hardware-driver test."
+        },
+        {
+          "id": "persistent-rootfs-systemd-first-user",
+          "status": "qemu_validated",
+          "profile": "persistent-rootfs",
+          "evidence": ["scripts/test-base-rootfs-qemu.sh", "scripts/test-firstboot-login-qemu.py", ".github/workflows/base-rootfs-qemu.yml"],
+          "scope": "Ext4 UUID discovery, Debian userspace/systemd, first account creation, serial login, sudo, and repeat boot."
+        },
+        {
+          "id": "network-and-time-service-baseline",
+          "status": "qemu_validated",
+          "profile": "persistent-rootfs",
+          "evidence": ["scripts/test-base-rootfs-qemu.sh", "scripts/qemu-network-smoke.sh"],
+          "scope": "Virtual NIC DHCPv4, default route, IPv6 link-local, DNS, and timesyncd service activation. Accurate clock synchronization and physical NICs are not verified."
+        },
+        {
+          "id": "uefi-iso-boot",
+          "status": "qemu_validated",
+          "profile": "uefi-iso",
+          "evidence": ["scripts/test-uefi-iso-qemu.sh", ".github/workflows/uefi-iso.yml"],
+          "scope": "The boot-validation ISO reaches its success markers through OVMF. This does not mean the installable-media path or Secure Boot is production-ready."
+        },
+        {
+          "id": "installable-media-offline-rescue",
+          "status": "under_review",
+          "tracking_prs": [30, 32],
+          "scope": "Install-to-disk, standalone installed-disk boot, rescue diagnostics, backup, and restore remain gated on the current PR validation."
+        },
+        {
+          "id": "physical-device-and-peripheral-validation",
+          "status": "not_tested",
+          "required_follow_up": ["Select an x86-64 reference PC", "Validate firmware, storage, USB/input, graphics, networking, audio, and power management"]
+        }
+      ],
+      "hardware_components": [
+        {"id": "cpu-and-kernel-boot", "status": "qemu_only", "evidence": ["scripts/test-kernel-qemu.sh"]},
+        {"id": "virtio-storage", "status": "qemu_only", "evidence": ["scripts/test-base-rootfs-qemu.sh"]},
+        {"id": "virtio-network", "status": "qemu_only", "evidence": ["scripts/test-base-rootfs-qemu.sh"]},
+        {"id": "physical-ethernet", "status": "not_tested", "evidence": []},
+        {"id": "wifi-and-radio-firmware", "status": "not_tested", "evidence": []},
+        {"id": "usb-and-input", "status": "not_tested", "evidence": []},
+        {"id": "graphics-and-display", "status": "not_tested", "evidence": []},
+        {"id": "audio", "status": "not_tested", "evidence": []},
+        {"id": "power-and-suspend-resume", "status": "not_tested", "evidence": []}
+      ]
+    },
+    {
+      "id": "aarch64",
+      "debian_arch": "arm64",
+      "physical_support": {
+        "status": "not_tested",
+        "reference_devices": [],
+        "note": "No physical AArch64 reference device has been selected and validated."
+      },
+      "qemu_profiles": [
+        {
+          "id": "first-userspace-direct",
+          "purpose": "Kernel and initramfs first-userspace smoke test",
+          "qemu_binary": "qemu-system-aarch64",
+          "machine": "virt",
+          "cpu_model": "cortex-a57",
+          "acceleration": "tcg",
+          "memory_mib": 1024,
+          "vcpus": 2,
+          "firmware": "QEMU direct Linux Image loader; UEFI is not exercised by this profile",
+          "boot_method": "Direct Linux Image + initramfs",
+          "console": "ttyAMA0",
+          "devices": ["QEMU virt platform", "PL011 UART"]
+        },
+        {
+          "id": "persistent-rootfs",
+          "purpose": "Persistent Debian rootfs, systemd, first-user, and network smoke tests",
+          "qemu_binary": "qemu-system-aarch64",
+          "machine": "virt",
+          "cpu_model": "cortex-a57",
+          "acceleration": "tcg",
+          "memory_mib": 2048,
+          "vcpus": 2,
+          "firmware": "Direct Linux kernel loader; this test does not exercise UEFI",
+          "boot_method": "Direct Linux Image + initramfs; root selected by ext4 UUID",
+          "console": "ttyAMA0",
+          "devices": ["virtio-blk-device root disk", "virtio-net-device", "QEMU user-mode dual-stack network"]
+        },
+        {
+          "id": "uefi-iso",
+          "purpose": "AArch64 UEFI ISO boot smoke test",
+          "qemu_binary": "qemu-system-aarch64",
+          "machine": "virt,gic-version=3",
+          "cpu_model": "cortex-a57",
+          "acceleration": "tcg",
+          "memory_mib": 1024,
+          "vcpus": 2,
+          "firmware": "AAVMF UEFI with disposable variable store",
+          "boot_method": "UEFI El Torito virtual CD-ROM",
+          "console": "ttyAMA0",
+          "devices": ["virtio-SCSI controller + virtual CD-ROM", "PL011 UART"]
+        }
+      ],
+      "capabilities": [
+        {
+          "id": "kernel-first-userspace",
+          "status": "qemu_validated",
+          "profile": "first-userspace-direct",
+          "evidence": ["scripts/test-kernel-qemu-multiarch.sh", ".github/workflows/kernel-build.yml"],
+          "scope": "The direct Linux Image path reaches the test initramfs. The separate UEFI profile is tracked independently."
+        },
+        {
+          "id": "aavmf-uefi-first-userspace",
+          "status": "qemu_validated",
+          "profile": "uefi-iso",
+          "evidence": ["scripts/test-kernel-qemu-aarch64-uefi.sh", "docs/decisions/0005-aarch64-uefi-first-boot.md"],
+          "scope": "AAVMF executes the AArch64 Linux EFI-stub application and the embedded test initramfs."
+        },
+        {
+          "id": "persistent-rootfs-systemd-first-user",
+          "status": "qemu_validated",
+          "profile": "persistent-rootfs",
+          "evidence": ["scripts/test-base-rootfs-qemu.sh", "scripts/test-firstboot-login-qemu.py", ".github/workflows/base-rootfs-qemu.yml"],
+          "scope": "Ext4 UUID discovery, Debian userspace/systemd, first account creation, serial login, sudo, and repeat boot."
+        },
+        {
+          "id": "network-and-time-service-baseline",
+          "status": "qemu_validated",
+          "profile": "persistent-rootfs",
+          "evidence": ["scripts/test-base-rootfs-qemu.sh", "scripts/qemu-network-smoke.sh"],
+          "scope": "Virtual NIC DHCPv4, default route, IPv6 link-local, DNS, and timesyncd service activation. Accurate clock synchronization and physical NICs are not verified."
+        },
+        {
+          "id": "uefi-iso-boot",
+          "status": "qemu_validated",
+          "profile": "uefi-iso",
+          "evidence": ["scripts/test-uefi-iso-qemu.sh", ".github/workflows/uefi-iso.yml"],
+          "scope": "The boot-validation ISO reaches its success markers through AAVMF. This does not mean the installable-media path or Secure Boot is production-ready."
+        },
+        {
+          "id": "installable-media-offline-rescue",
+          "status": "under_review",
+          "tracking_prs": [30, 32],
+          "scope": "Install-to-disk, standalone installed-disk boot, rescue diagnostics, backup, and restore remain gated on the current PR validation."
+        },
+        {
+          "id": "physical-device-and-peripheral-validation",
+          "status": "not_tested",
+          "required_follow_up": ["Select an AArch64 reference device", "Validate firmware, storage, USB/input, graphics, networking, audio, and power management"]
+        }
+      ],
+      "hardware_components": [
+        {"id": "cpu-and-kernel-boot", "status": "qemu_only", "evidence": ["scripts/test-kernel-qemu-multiarch.sh"]},
+        {"id": "virtio-storage", "status": "qemu_only", "evidence": ["scripts/test-base-rootfs-qemu.sh"]},
+        {"id": "virtio-network", "status": "qemu_only", "evidence": ["scripts/test-base-rootfs-qemu.sh"]},
+        {"id": "physical-ethernet", "status": "not_tested", "evidence": []},
+        {"id": "wifi-and-radio-firmware", "status": "not_tested", "evidence": []},
+        {"id": "usb-and-input", "status": "not_tested", "evidence": []},
+        {"id": "graphics-and-display", "status": "not_tested", "evidence": []},
+        {"id": "audio", "status": "not_tested", "evidence": []},
+        {"id": "power-and-suspend-resume", "status": "not_tested", "evidence": []}
+      ]
+    },
+    {
+      "id": "riscv64",
+      "debian_arch": "riscv64",
+      "physical_support": {
+        "status": "not_tested",
+        "reference_devices": [],
+        "note": "No physical RV64GC reference board or firmware has been selected and validated."
+      },
+      "qemu_profiles": [
+        {
+          "id": "first-userspace-opensbi",
+          "purpose": "Kernel and initramfs first-userspace smoke test",
+          "qemu_binary": "qemu-system-riscv64",
+          "machine": "virt",
+          "cpu_model": "rv64",
+          "acceleration": "tcg",
+          "memory_mib": 1024,
+          "vcpus": 2,
+          "firmware": "QEMU bundled OpenSBI default firmware",
+          "boot_method": "OpenSBI handoff to QEMU direct Linux kernel loader",
+          "console": "ttyS0",
+          "devices": ["QEMU-generated device tree", "16550 UART"]
+        },
+        {
+          "id": "persistent-rootfs",
+          "purpose": "Persistent Debian rootfs, systemd, first-user, and network smoke tests",
+          "qemu_binary": "qemu-system-riscv64",
+          "machine": "virt",
+          "cpu_model": "rv64",
+          "acceleration": "tcg",
+          "memory_mib": 2048,
+          "vcpus": 2,
+          "firmware": "QEMU bundled OpenSBI default firmware; UEFI is not exercised by this profile",
+          "boot_method": "OpenSBI + direct Linux Image + initramfs; root selected by ext4 UUID",
+          "console": "ttyS0",
+          "devices": ["virtio-blk-device root disk", "virtio-net-device", "QEMU user-mode dual-stack network"]
+        },
+        {
+          "id": "uefi-iso",
+          "purpose": "RV64GC UEFI ISO boot smoke test",
+          "qemu_binary": "qemu-system-riscv64",
+          "machine": "virt,pflash0=pflash0,pflash1=pflash1,acpi=off",
+          "cpu_model": "rv64",
+          "acceleration": "tcg",
+          "memory_mib": 2048,
+          "vcpus": 2,
+          "firmware": "EDK2 RISC-V UEFI with disposable variable store",
+          "boot_method": "UEFI El Torito virtual CD-ROM",
+          "console": "ttyS0",
+          "devices": ["virtio-SCSI controller + virtual CD-ROM", "QEMU-generated device tree", "16550 UART"]
+        }
+      ],
+      "capabilities": [
+        {
+          "id": "kernel-first-userspace",
+          "status": "qemu_validated",
+          "profile": "first-userspace-opensbi",
+          "evidence": ["scripts/test-kernel-qemu-multiarch.sh", ".github/workflows/kernel-build.yml"],
+          "scope": "OpenSBI hands off to the RV64 Linux Image and the test initramfs. This is not a physical board firmware validation."
+        },
+        {
+          "id": "persistent-rootfs-systemd-first-user",
+          "status": "qemu_validated",
+          "profile": "persistent-rootfs",
+          "evidence": ["scripts/test-base-rootfs-qemu.sh", "scripts/test-firstboot-login-qemu.py", ".github/workflows/base-rootfs-qemu.yml"],
+          "scope": "Ext4 UUID discovery, Debian userspace/systemd, first account creation, serial login, sudo, and repeat boot."
+        },
+        {
+          "id": "network-and-time-service-baseline",
+          "status": "qemu_validated",
+          "profile": "persistent-rootfs",
+          "evidence": ["scripts/test-base-rootfs-qemu.sh", "scripts/qemu-network-smoke.sh"],
+          "scope": "Virtual NIC DHCPv4, default route, IPv6 link-local, DNS, and timesyncd service activation. Accurate clock synchronization and physical NICs are not verified."
+        },
+        {
+          "id": "uefi-iso-boot",
+          "status": "qemu_validated",
+          "profile": "uefi-iso",
+          "evidence": ["scripts/test-uefi-iso-qemu.sh", ".github/workflows/uefi-iso.yml"],
+          "scope": "The boot-validation ISO reaches its success markers through EDK2 RISC-V UEFI. This does not validate UEFI on a physical RISC-V board."
+        },
+        {
+          "id": "installable-media-offline-rescue",
+          "status": "under_review",
+          "tracking_prs": [30, 32],
+          "scope": "Install-to-disk, standalone installed-disk boot, rescue diagnostics, backup, and restore remain gated on the current PR validation."
+        },
+        {
+          "id": "physical-device-and-peripheral-validation",
+          "status": "not_tested",
+          "required_follow_up": ["Select an RV64GC reference board and firmware", "Validate storage, USB/input, graphics, networking, audio, and power management"]
+        }
+      ],
+      "hardware_components": [
+        {"id": "cpu-and-kernel-boot", "status": "qemu_only", "evidence": ["scripts/test-kernel-qemu-multiarch.sh"]},
+        {"id": "virtio-storage", "status": "qemu_only", "evidence": ["scripts/test-base-rootfs-qemu.sh"]},
+        {"id": "virtio-network", "status": "qemu_only", "evidence": ["scripts/test-base-rootfs-qemu.sh"]},
+        {"id": "physical-ethernet", "status": "not_tested", "evidence": []},
+        {"id": "wifi-and-radio-firmware", "status": "not_tested", "evidence": []},
+        {"id": "usb-and-input", "status": "not_tested", "evidence": []},
+        {"id": "graphics-and-display", "status": "not_tested", "evidence": []},
+        {"id": "audio", "status": "not_tested", "evidence": []},
+        {"id": "power-and-suspend-resume", "status": "not_tested", "evidence": []}
+      ]
+    }
+  ]
+}
