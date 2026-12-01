@@ -1,0 +1,38 @@
+name: Aura performance benchmark tooling
+
+on:
+  push:
+    paths:
+      - "scripts/aura-benchmark.sh"
+      - "tests/test_performance_benchmark.py"
+      - "docs/performance-benchmark.md"
+      - ".github/workflows/performance-benchmark.yml"
+  pull_request:
+    paths:
+      - "scripts/aura-benchmark.sh"
+      - "tests/test_performance_benchmark.py"
+      - "docs/performance-benchmark.md"
+      - ".github/workflows/performance-benchmark.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: aura-performance-benchmark-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  benchmark-tooling:
+    name: Validate benchmark tooling
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Check out Aura OS
+        uses: actions/checkout@v4
+
+      - name: Check shell syntax
+        run: bash -n scripts/aura-benchmark.sh
+
+      - name: Run benchmark tests
+        run: python3 -m unittest discover -s tests -p 'test_performance_benchmark.py' -v
