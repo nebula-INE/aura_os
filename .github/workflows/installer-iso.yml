@@ -151,7 +151,7 @@ jobs:
           sh -n system/base/installer/init system/base/installer/install.sh \
             system/base/installer/rescue.sh system/base/installer/backup.sh \
             system/base/installer/restore.sh system/base/installer/diagnose.sh \
-            system/base/installer/verify-media.sh \
+            system/base/installer/recovery-center.sh system/base/installer/verify-media.sh \
             system/base/kernel/update-grub-menu system/base/kernel/activate-kernel \
             system/base/kernel/confirm-boot system/base/kernel/postinst \
             system/base/kernel/image-prerm system/base/kernel/image-postrm
