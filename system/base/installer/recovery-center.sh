@@ -124,7 +124,7 @@ MENU
             run_action 'Restore system backup' restore.sh
             ;;
         5)
-            run_action 'Collect offline diagnostics' diagnose.sh
+            run_action 'Collect offline diagnostics' diagnose.sh --output aura-rescue-report.tar.gz
             ;;
         6)
             echo
