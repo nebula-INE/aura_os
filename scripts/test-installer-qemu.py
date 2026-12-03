@@ -453,12 +453,10 @@ def run_offline_restore(
         child.expect("AURA_RESCUE_ROOT_RO_OK", timeout=60)
         child.expect("AURA_RESCUE_ESP_RO_OK", timeout=60)
         child.expect("AURA_RESCUE_READY", timeout=180)
-        child.expect(r"\[Aura offline rescue\]# ", timeout=60)
+        child.expect("AURA_RECOVERY_CENTER_READY", timeout=30)
+        child.expect("Select Recovery Center action [1-7]:", timeout=30)
+        child.sendline("3" if verify_only else "4")
 
-        restore_command = "/bin/sh /usr/lib/aura/installer/restore.sh"
-        if verify_only:
-            restore_command += " --verify-only"
-        child.sendline(restore_command)
         child.expect("Select the target root number:", timeout=30)
         child.sendline("1")
         child.expect("Select the backup filesystem number:", timeout=30)
@@ -468,10 +466,12 @@ def run_offline_restore(
 
         if verify_only:
             child.expect("AURA_BACKUP_VERIFY_COMPLETE", timeout=120)
-            child.expect(r"\[Aura offline rescue\]# ", timeout=60)
+            child.expect("Press Enter to return to Recovery Center:", timeout=60)
+            child.sendline("")
+            child.expect("Select Recovery Center action [1-7]:", timeout=30)
 
             # A wrong final confirmation must abort without writing to any disk.
-            child.sendline("/bin/sh /usr/lib/aura/installer/restore.sh")
+            child.sendline("4")
             child.expect("Select the target root number:", timeout=30)
             child.sendline("1")
             child.expect("Select the backup filesystem number:", timeout=30)
@@ -484,6 +484,10 @@ def run_offline_restore(
             child.expect("Final confirmation: type RESTORE AURA to overwrite the selected installation:", timeout=30)
             child.sendline("CANCEL RESTORE")
             child.expect("final restore confirmation did not match", timeout=30)
+            child.expect("Press Enter to return to Recovery Center:", timeout=60)
+            child.sendline("")
+            child.expect("Select Recovery Center action [1-7]:", timeout=30)
+            child.sendline("6")
             child.expect(r"\[Aura offline rescue\]# ", timeout=60)
             child.sendline("echo AURA_RESTORE_CANCELLED_OK")
             child.expect("AURA_RESTORE_CANCELLED_OK", timeout=30)
@@ -501,6 +505,10 @@ def run_offline_restore(
             child.expect("Final confirmation: type RESTORE AURA to overwrite the selected installation:", timeout=30)
             child.sendline("RESTORE AURA")
             child.expect("AURA_RESTORE_COMPLETE", timeout=300)
+            child.expect("Press Enter to return to Recovery Center:", timeout=60)
+            child.sendline("")
+            child.expect("Select Recovery Center action [1-7]:", timeout=30)
+            child.sendline("6")
             child.expect(r"\[Aura offline rescue\]# ", timeout=60)
             child.sendline(
                 "findmnt -n -o OPTIONS --target /mnt/aura-rescue/root-1 "
