@@ -44,6 +44,16 @@ is_mountpoint() {
     ' "$MOUNTINFO"
 }
 
+# ext4 accepts both names for disabling journal replay. Depending on the
+# kernel/util-linux combination, findmnt may report the normalized alias
+# "norecovery" even when mount(8) was invoked with "noload".
+has_no_journal_replay() {
+    case ",$1," in
+        *,noload,*|*,norecovery,*) return 0 ;;
+        *) return 1 ;;
+    esac
+}
+
 while [ "$#" -gt 0 ]; do
     case "$1" in
         --output)
@@ -122,10 +132,7 @@ for candidate in "$ROOT_MOUNT_BASE"/root-*; do
         *,ro,*) ;;
         *) continue ;;
     esac
-    case ",$candidate_opts," in
-        *,noload,*) ;;
-        *) continue ;;
-    esac
+    has_no_journal_replay "$candidate_opts" || continue
     root_index=$((root_index + 1))
     printf '%s\n' "$candidate" >> "$ROOTS_LIST"
     printf '  %s) %s\n' "$root_index" "$candidate"
@@ -150,10 +157,8 @@ case ",$ROOT_OPTIONS," in
     *,ro,*) ;;
     *) fail 'selected root filesystem is not mounted read-only' ;;
 esac
-case ",$ROOT_OPTIONS," in
-    *,noload,*) ;;
-    *) fail 'selected root filesystem is not mounted with ext4 noload' ;;
-esac
+has_no_journal_replay "$ROOT_OPTIONS" ||
+    fail 'selected root filesystem is not mounted with ext4 noload/norecovery'
 [ -n "$ROOT_DEVICE" ] || fail 'could not identify the selected source device'
 ROOT_UUID=$(blkid -s UUID -o value "$ROOT_DEVICE" 2>/dev/null || true)
 
@@ -354,7 +359,8 @@ FINAL_DEVICE=$(findmnt -n -o SOURCE --target "$ROOT" 2>/dev/null || true)
 [ "$FINAL_FS" = ext4 ] && [ "$FINAL_DEVICE" = "$ROOT_DEVICE" ] ||
     fail 'selected root mount changed during collection'
 case ",$FINAL_OPTIONS," in *,ro,*) ;; *) fail 'selected root became read-write' ;; esac
-case ",$FINAL_OPTIONS," in *,noload,*) ;; *) fail 'selected root lost the ext4 noload option' ;; esac
+has_no_journal_replay "$FINAL_OPTIONS" ||
+    fail 'selected root lost the ext4 noload/norecovery option'
 
 CREATED_UTC=$(date -u '+%Y-%m-%dT%H:%M:%SZ' 2>/dev/null || printf 'unknown')
 {
