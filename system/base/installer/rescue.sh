@@ -94,44 +94,13 @@ fi
 
 cat <<'HELP'
 
-Read-only inspection commands:
-  lsblk -f
-  blkid
-  findmnt
-  cat /mnt/aura-rescue/root-1/etc/os-release
-  cat /mnt/aura-rescue/root-1/var/lib/aura/install-manifest
-  e2fsck -fn /dev/<unmounted-root-device>
+The mounted Aura root and EFI filesystems are read-only. Use Aura Recovery
+Center for system inspection, external backup, backup verification, restore,
+and offline diagnostics. Restore is destructive and requires the original
+filesystem UUID plus two typed confirmations.
 
-The installed root filesystems are mounted with ro,noload. Do not run a
-repair against a mounted filesystem. This environment does not perform
-repairs or modify disks; make a separate backup before any later repair
-workflow. The installer ISO itself is mounted read-only.
-
-Create a backup to a separate existing ext4 filesystem:
-  sh /usr/lib/aura/installer/backup.sh
-
-The backup wizard never formats its destination. It requires two confirmations,
-keeps the source filesystems read-only, and records SHA-256 checksums.
-
-Create an offline diagnostic report (stored only in installer RAM):
-  sh /usr/lib/aura/installer/diagnose.sh
-
-Journal collection is excluded by default. Add --include-journal only when
-needed; logs may contain private information. The report is lost at shutdown.
-
-Verify a backup without writing to disk:
-  sh /usr/lib/aura/installer/restore.sh --verify-only
-
-Restore a backup (destructive; exact original root UUID required):
-  sh /usr/lib/aura/installer/restore.sh
-
-Restore verifies the manifest and archives, requires two confirmations, stages
-both archives before replacing files, and keeps the backup source read-only.
-
-Type 'poweroff --force --force' to shut down, or 'exit' to return to the rescue shell.
+Choose the advanced rescue shell only when you need command-line tools.
 HELP
 
 echo "AURA_RESCUE_READY"
-PS1='[Aura offline rescue]# '
-export PS1
-exec /bin/sh -i
+exec /bin/sh /usr/lib/aura/installer/recovery-center.sh
