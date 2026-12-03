@@ -217,7 +217,22 @@ fi
         self.assertFalse((self.run_dir / "unsafe.tar.gz").exists())
         self.assertIn("no mounted read-only ext4", result.stderr)
 
-    def test_refuses_a_read_only_mount_without_noload(self) -> None:
+    def test_accepts_ext4_norecovery_alias_for_noload(self) -> None:
+        result = self._run(
+            "--output",
+            "norecovery-report.tar.gz",
+            options="ro,norecovery,relatime",
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        report = self.run_dir / "norecovery-report.tar.gz"
+        self.assertTrue(report.is_file())
+        with tarfile.open(report, "r:gz") as archive:
+            readme = archive.extractfile("./README.txt")
+            self.assertIsNotNone(readme)
+            content = readme.read().decode("utf-8")  # type: ignore[union-attr]
+            self.assertIn("Verified mount options: ro,norecovery,relatime", content)
+
+    def test_refuses_a_read_only_mount_without_journal_suppression_option(self) -> None:
         result = self._run("--output", "noload-missing.tar.gz", options="ro,relatime")
         self.assertNotEqual(result.returncode, 0)
         self.assertFalse((self.run_dir / "noload-missing.tar.gz").exists())
