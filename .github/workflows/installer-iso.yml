@@ -45,6 +45,9 @@ on:
       - "scripts/verify_base_rootfs.py"
       - "scripts/verify_aarch64_efi_image.py"
       - "tests/test_installer_contract.py"
+      - "tests/test_offline_diagnose.py"
+      - "docs/decisions/0015-offline-rescue-diagnostics.md"
+      - "docs/diagnostics.md"
       - "tests/test_installer_signing.py"
       - "tests/test_kernel_package.py"
       - "tests/test_kernel_lifecycle.py"
@@ -92,6 +95,9 @@ on:
       - "scripts/verify_base_rootfs.py"
       - "scripts/verify_aarch64_efi_image.py"
       - "tests/test_installer_contract.py"
+      - "tests/test_offline_diagnose.py"
+      - "docs/decisions/0015-offline-rescue-diagnostics.md"
+      - "docs/diagnostics.md"
       - "tests/test_installer_signing.py"
       - "tests/test_kernel_package.py"
       - "tests/test_kernel_lifecycle.py"
@@ -149,13 +155,15 @@ jobs:
             scripts/build-kernel-apt-repository.sh scripts/prepare-apt-repository-key.sh scripts/ensure-ubuntu-apt-sources.sh
           sh -n system/base/installer/init system/base/installer/install.sh \
             system/base/installer/rescue.sh system/base/installer/backup.sh \
-            system/base/installer/restore.sh system/base/installer/verify-media.sh \
+            system/base/installer/restore.sh system/base/installer/diagnose.sh \
+            system/base/installer/verify-media.sh \
             system/base/kernel/update-grub-menu system/base/kernel/activate-kernel \
             system/base/kernel/confirm-boot system/base/kernel/postinst \
             system/base/kernel/image-prerm system/base/kernel/image-postrm
           sh -n system/base/recovery/aura-recovery-banner
           python3 -m py_compile scripts/test-installer-qemu.py
           python3 -m unittest discover -s tests -p 'test_installer_contract.py' -v
+          python3 -m unittest discover -s tests -p 'test_offline_diagnose.py' -v
           python3 -m unittest discover -s tests -p 'test_installer_signing.py' -v
           python3 -m unittest discover -s tests -p 'test_secure_boot.py' -v
           python3 -m unittest discover -s tests -p 'test_kernel_module_signing.py' -v

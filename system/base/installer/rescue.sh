@@ -41,7 +41,16 @@ for device in $(blkid -t LABEL=AURA_ROOTFS -o device 2>/dev/null || true); do
         options="$(findmnt -n -o OPTIONS --target "$mount_point" 2>/dev/null || true)"
         case ",$options," in
             *,ro,*)
-                echo "AURA_RESCUE_ROOT_RO_OK device=$device mount=$mount_point"
+                # ext4 may expose the noload alias as norecovery in mount options.
+                case ",$options," in
+                    *,noload,*|*,norecovery,*)
+                        echo "AURA_RESCUE_ROOT_RO_OK device=$device mount=$mount_point"
+                        ;;
+                    *)
+                        echo "WARNING: journal-replay suppression could not be verified for $device."
+                        umount "$mount_point" 2>/dev/null || true
+                        ;;
+                esac
                 ;;
             *)
                 echo "WARNING: read-only mount flags could not be verified for $device."
@@ -103,6 +112,12 @@ Create a backup to a separate existing ext4 filesystem:
 
 The backup wizard never formats its destination. It requires two confirmations,
 keeps the source filesystems read-only, and records SHA-256 checksums.
+
+Create an offline diagnostic report (stored only in installer RAM):
+  sh /usr/lib/aura/installer/diagnose.sh
+
+Journal collection is excluded by default. Add --include-journal only when
+needed; logs may contain private information. The report is lost at shutdown.
 
 Verify a backup without writing to disk:
   sh /usr/lib/aura/installer/restore.sh --verify-only

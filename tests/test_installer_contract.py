@@ -98,6 +98,8 @@ class InstallerContractTests(unittest.TestCase):
 
         self.assertIn("LABEL=AURA_ROOTFS", rescue)
         self.assertIn("ro,noload,nodev,nosuid,noexec", rescue)
+        self.assertIn("*,noload,*|*,norecovery,*", rescue)
+        self.assertIn("journal-replay suppression could not be verified", rescue)
         self.assertIn("LABEL=AURA_EFI", rescue)
         self.assertIn("ro,nodev,nosuid,noexec", rescue)
         self.assertIn("AURA_RESCUE_READY", rescue)
