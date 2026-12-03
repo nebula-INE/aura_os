@@ -140,7 +140,7 @@ A custom kernel is out of initial scope. Reconsidering that decision would requi
 - [x] Extend installer-media Offline Rescue with an independent diagnostics collector for selected read-only Aura roots; collect static metadata without running target binaries and keep journal capture opt-in (ADR 0015).
 - [x] Add an explicit external backup wizard to Offline Rescue; retain the source read-only, require a separate ext4 destination, verify source/destination disk ancestry, require two confirmations, and record SHA-256/manifest data.
 - [x] Add read-only backup verification and UUID/architecture-bound root/EFI restore workflows with staged extraction, archive validation, and two typed confirmations; exercise backup, verification, cancellation, and restore in multi-architecture QEMU.
-- [x] Add Aura Recovery Center as the Offline Rescue menu entry point for inspection, backup, verification, restore, diagnostics, advanced shell, and shutdown; drive the menu workflows from QEMU on all three target architectures.
+- [ ] Add Aura Recovery Center as the Offline Rescue menu entry point for inspection, backup, verification, restore, diagnostics, advanced shell, and shutdown; complete menu-driven QEMU acceptance on all three target architectures (PR #38 CI pending).
 - [ ] Add explicit backup-first repair workflows for damaged filesystems, bootloader recreation, encryption recovery, and credential recovery.
 - [x] Add the initial wired network/time baseline: systemd-networkd DHCP and IPv6 RA, systemd-resolved DNS stub, and systemd-timesyncd with DHCP NTP plus Debian fallback.
 - [x] Validate DHCPv4 addressing, default route, IPv6 link-local addressing, DNS resolution, and timesyncd service activation on x86-64, AArch64, and RV64GC (CI run 44646382671). Actual NTP synchronization accuracy/time offset is not yet asserted.
@@ -401,7 +401,7 @@ Adjust this structure to the selected kernel and build system. Do not create emp
 5. [x] Pass the persistent-root QEMU integration workflow on all three architectures and validate first-user creation, console login, sudo, repeat boot, and shutdown (CI run 44646382671).
 6. Add the read-only `aura-diagnose` support archive to the shared Debian base and validate it on x86-64, AArch64, and RV64GC (ADR 0011; PR #16).
 7. Validate the installed-system Recovery Mode target, GRUB entry, and authenticated console on x86-64, AArch64, and RV64GC.
-8. [x] Integrate Offline Rescue inspection, diagnostics, backup, verification, and UUID-bound restore in Aura Recovery Center; validate the menu-driven flows on x86-64, AArch64, and RV64GC.
+8. [ ] Integrate Offline Rescue inspection, diagnostics, backup, verification, and UUID-bound restore in Aura Recovery Center; complete menu-driven QEMU validation on x86-64, AArch64, and RV64GC.
 9. [x] Build architecture-native versioned kernel image/meta packages and install them through dpkg from the signed installer ISO (ADR 0016).
 10. [x] Generate per-version GRUB normal/Recovery entries, stage candidate kernels for one boot, retain known-good images, and confirm the first successful boot.
 11. Publish a separately signed APT repository and validate package updates plus failed-candidate fallback in QEMU; add watchdog-based recovery only if required by measured hardware behavior.
