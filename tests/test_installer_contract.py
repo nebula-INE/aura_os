@@ -16,6 +16,7 @@ class InstallerContractTests(unittest.TestCase):
         builder = self.read("scripts/build-installer-initramfs.sh")
         qemu_test = self.read("scripts/test-installer-qemu.py")
         rescue = self.read("system/base/installer/rescue.sh")
+        recovery_center = self.read("system/base/installer/recovery-center.sh")
 
         self.assertIn("findmnt", backup)
         self.assertIn('*,ro,*)', backup)
@@ -33,7 +34,7 @@ class InstallerContractTests(unittest.TestCase):
         self.assertIn('mv "$TEMP_DIR" "$final_dir"', backup)
         self.assertIn("backup.sh", builder)
         self.assertIn("du df date sync mktemp", builder)
-        self.assertIn("/usr/lib/aura/installer/backup.sh", rescue)
+        self.assertIn("/usr/lib/aura/installer/backup.sh", recovery_center)
         self.assertIn("run_offline_rescue", qemu_test)
         self.assertIn("AURA_RESCUE_ESP_RO_OK", qemu_test)
         self.assertIn("AURA_BACKUP_COMPLETE", qemu_test)
@@ -53,6 +54,7 @@ class InstallerContractTests(unittest.TestCase):
         restore = self.read("system/base/installer/restore.sh")
         builder = self.read("scripts/build-installer-initramfs.sh")
         rescue = self.read("system/base/installer/rescue.sh")
+        recovery_center = self.read("system/base/installer/recovery-center.sh")
         qemu_test = self.read("scripts/test-installer-qemu.py")
 
         self.assertIn("ro,noload,nodev,nosuid,noexec", restore)
@@ -78,7 +80,7 @@ class InstallerContractTests(unittest.TestCase):
         self.assertIn('chmod 1777 "$TARGET_MOUNT/tmp"', restore)
         self.assertIn("restore.sh", builder)
         self.assertIn("dirname find", builder)
-        self.assertIn("/usr/lib/aura/installer/restore.sh", rescue)
+        self.assertIn("/usr/lib/aura/installer/restore.sh", recovery_center)
         self.assertIn("run_offline_restore", qemu_test)
         self.assertIn("AURA-RESTORE-ROOT-CORRUPTED", qemu_test)
         self.assertIn("AURA-RESTORE-EFI-CORRUPTED", qemu_test)
@@ -96,6 +98,7 @@ class InstallerContractTests(unittest.TestCase):
         self.assertIn("verify-media.sh /run/aura-media", installer_init)
         self.assertLess(installer_init.index("verify-media.sh /run/aura-media"), installer_init.index("Choose boot mode"))
 
+        recovery_center = self.read("system/base/installer/recovery-center.sh")
         self.assertIn("LABEL=AURA_ROOTFS", rescue)
         self.assertIn("ro,noload,nodev,nosuid,noexec", rescue)
         self.assertIn("*,noload,*|*,norecovery,*", rescue)
@@ -103,15 +106,53 @@ class InstallerContractTests(unittest.TestCase):
         self.assertIn("LABEL=AURA_EFI", rescue)
         self.assertIn("ro,nodev,nosuid,noexec", rescue)
         self.assertIn("AURA_RESCUE_READY", rescue)
-        self.assertIn("e2fsck -fn", rescue)
-        self.assertIn("No filesystem repair", rescue)
+        self.assertIn("/usr/lib/aura/installer/recovery-center.sh", rescue)
+        self.assertIn("AURA_RECOVERY_CENTER_READY", recovery_center)
+        self.assertIn("No automatic filesystem repair", recovery_center)
+        self.assertIn("Select Recovery Center action [1-7]", recovery_center)
+        self.assertIn("backup.sh", recovery_center)
+        self.assertIn("restore.sh --verify-only", recovery_center)
+        self.assertIn("diagnose.sh", recovery_center)
+        self.assertIn("Open advanced rescue shell", recovery_center)
 
         self.assertIn("system/base/installer/rescue.sh", builder)
+        self.assertIn("recovery-center.sh", builder)
         self.assertIn("findmnt e2fsck", builder)
         self.assertIn("run_offline_rescue", qemu_test)
         self.assertIn("AURA_RESCUE_READ_ONLY_OK", qemu_test)
         self.assertIn("offline rescue mode modified the source disk image", qemu_test)
 
+
+    def test_recovery_center_integrates_safe_offline_workflows(self) -> None:
+        center = self.read("system/base/installer/recovery-center.sh")
+        rescue = self.read("system/base/installer/rescue.sh")
+        builder = self.read("scripts/build-installer-initramfs.sh")
+        workflow = self.read(".github/workflows/installer-iso.yml")
+        qemu_test = self.read("scripts/test-installer-qemu.py")
+
+        for option in (
+            "Inspect installed system and storage",
+            "Create a system backup",
+            "Verify an existing backup",
+            "Restore a system backup",
+            "Create an offline diagnostic report",
+            "Open advanced rescue shell",
+            "Power off",
+        ):
+            self.assertIn(option, center)
+
+        self.assertIn("run_action 'Create system backup' backup.sh", center)
+        self.assertIn("run_action 'Verify backup (read-only)' restore.sh --verify-only", center)
+        self.assertIn("run_action 'Restore system backup' restore.sh", center)
+        self.assertIn("run_action 'Collect offline diagnostics' diagnose.sh", center)
+        self.assertIn("Press Enter to return to Recovery Center", center)
+        self.assertIn("Type POWER OFF", center)
+        self.assertIn("exec /bin/sh /usr/lib/aura/installer/recovery-center.sh", rescue)
+        self.assertIn("recovery-center.sh", builder)
+        self.assertIn("recovery-center.sh", workflow)
+        self.assertIn("Select Recovery Center action [1-7]", qemu_test)
+        self.assertIn('child.sendline("5")', qemu_test)
+        self.assertIn('child.sendline("2")', qemu_test)
 
     def test_installer_never_selects_a_target_automatically(self) -> None:
         installer = self.read("system/base/installer/install.sh")
