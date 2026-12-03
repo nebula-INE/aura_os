@@ -58,6 +58,10 @@ done
   echo "error: offline rescue diagnostics entry point is missing." >&2
   exit 1
 }
+[[ -s "$ROOT_DIR/system/base/installer/recovery-center.sh" ]] || {
+  echo "error: Aura Recovery Center entry point is missing." >&2
+  exit 1
+}
 [[ -s "$ROOT_DIR/system/base/installer/verify-media.sh" ]] || {
   echo "error: signed media verifier source is missing." >&2
   exit 1
@@ -84,6 +88,8 @@ install -D -m 0755 "$ROOT_DIR/system/base/installer/restore.sh" \
   "$ROOTFS_DIR/usr/lib/aura/installer/restore.sh"
 install -D -m 0755 "$ROOT_DIR/system/base/installer/diagnose.sh" \
   "$ROOTFS_DIR/usr/lib/aura/installer/diagnose.sh"
+install -D -m 0755 "$ROOT_DIR/system/base/installer/recovery-center.sh" \
+  "$ROOTFS_DIR/usr/lib/aura/installer/recovery-center.sh"
 install -D -m 0755 "$ROOT_DIR/system/base/installer/verify-media.sh" \
   "$ROOTFS_DIR/usr/lib/aura/installer/verify-media.sh"
 install -D -m 0644 "$AURA_RELEASE_PUBLIC_KEY_FILE" \
@@ -121,6 +127,7 @@ cat "$ARCHIVE.sha256"
   printf 'Installer userspace: validated Debian 13 (trixie) base rootfs\n'
   printf 'Installer entry point: /init\n'
   printf 'Installer program: /usr/lib/aura/installer/install.sh\n'
+  printf 'Recovery Center: /usr/lib/aura/installer/recovery-center.sh\n'
   printf 'Offline diagnostics: /usr/lib/aura/installer/diagnose.sh (read-only, RAM output)\n'
   printf 'Media verification: Ed25519 signed manifest + SHA-256 payload hashes\n'
   printf 'Trusted public key: /etc/aura/installer-release-key.pub\n'
