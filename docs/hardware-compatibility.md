@@ -85,11 +85,13 @@ hardware, battery reporting, suspend, or resume.
 
 ## Open validation
 
-Install-to-disk, installed-system boot, and Offline Rescue integration now pass
+Install-to-disk, installed-system boot, and Offline Rescue integration pass
 the three-architecture QEMU installer workflow, including Recovery Center
-diagnostics, backup, backup verification, cancelled restore, and restore. The
-machine-readable matrix records this as `qemu_validated`. This remains emulator
-evidence; it does not imply physical USB boot or peripheral support.
+diagnostics, backup, backup verification, cancelled restore, and restore.
+These capabilities are recorded as `qemu_validated`. PR #39 adds a hardware
+inventory report and corresponding QEMU exercise; its new report-generation
+validation is still pending CI. All of this is emulator evidence and does not
+imply physical USB boot or peripheral support.
 
 No physical reference device is yet marked as validated for any of the three
 architectures. Before making a device-support claim, choose an exact device

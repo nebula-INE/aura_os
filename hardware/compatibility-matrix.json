@@ -123,7 +123,7 @@
         {
           "id": "installable-media-offline-rescue",
           "status": "qemu_validated",
-          "scope": "Install-to-disk, standalone installed-system boot, and the Offline Rescue Recovery Center pass the installer QEMU workflow for this architecture. Coverage includes read-only diagnostics and hardware inventory report generation, backup to a separate virtual disk, backup verification, cancelled restore, and full restore. This is emulator evidence only; physical USB, firmware, controllers, and peripherals remain untested.",
+          "scope": "Install-to-disk, standalone installed-system boot, and the Recovery Center diagnostics, backup, backup verification, cancelled restore, and full restore pass the three-architecture installer QEMU workflow (PR #38; Actions run 47065099340). This evidence does not include the new hardware inventory report test added in PR #39 and does not imply physical USB, firmware, controllers, or peripherals are tested.",
           "profile": "uefi-iso",
           "evidence": [
             "scripts/test-installer-qemu.py",
@@ -138,6 +138,14 @@
             "Select an x86-64 reference PC",
             "Validate firmware, storage, USB/input, graphics, networking, audio, and power management"
           ]
+        },
+        {
+          "id": "physical-hardware-inventory-report",
+          "status": "under_review",
+          "tracking_prs": [
+            39
+          ],
+          "scope": "A privacy-limited, read-only hardware inventory report is integrated into Recovery Center and writes only to verified /run tmpfs. QEMU report-generation and unit-test validation are being run in PR #39; this is not physical-device support evidence."
         }
       ],
       "hardware_components": [
@@ -311,7 +319,7 @@
         {
           "id": "installable-media-offline-rescue",
           "status": "qemu_validated",
-          "scope": "Install-to-disk, standalone installed-system boot, and the Offline Rescue Recovery Center pass the installer QEMU workflow for this architecture. Coverage includes read-only diagnostics and hardware inventory report generation, backup to a separate virtual disk, backup verification, cancelled restore, and full restore. This is emulator evidence only; physical USB, firmware, controllers, and peripherals remain untested.",
+          "scope": "Install-to-disk, standalone installed-system boot, and the Recovery Center diagnostics, backup, backup verification, cancelled restore, and full restore pass the three-architecture installer QEMU workflow (PR #38; Actions run 47065099340). This evidence does not include the new hardware inventory report test added in PR #39 and does not imply physical USB, firmware, controllers, or peripherals are tested.",
           "profile": "uefi-iso",
           "evidence": [
             "scripts/test-installer-qemu.py",
@@ -326,6 +334,14 @@
             "Select an AArch64 reference device",
             "Validate firmware, storage, USB/input, graphics, networking, audio, and power management"
           ]
+        },
+        {
+          "id": "physical-hardware-inventory-report",
+          "status": "under_review",
+          "tracking_prs": [
+            39
+          ],
+          "scope": "A privacy-limited, read-only hardware inventory report is integrated into Recovery Center and writes only to verified /run tmpfs. QEMU report-generation and unit-test validation are being run in PR #39; this is not physical-device support evidence."
         }
       ],
       "hardware_components": [
@@ -490,7 +506,7 @@
         {
           "id": "installable-media-offline-rescue",
           "status": "qemu_validated",
-          "scope": "Install-to-disk, standalone installed-system boot, and the Offline Rescue Recovery Center pass the installer QEMU workflow for this architecture. Coverage includes read-only diagnostics and hardware inventory report generation, backup to a separate virtual disk, backup verification, cancelled restore, and full restore. This is emulator evidence only; physical USB, firmware, controllers, and peripherals remain untested.",
+          "scope": "Install-to-disk, standalone installed-system boot, and the Recovery Center diagnostics, backup, backup verification, cancelled restore, and full restore pass the three-architecture installer QEMU workflow (PR #38; Actions run 47065099340). This evidence does not include the new hardware inventory report test added in PR #39 and does not imply physical USB, firmware, controllers, or peripherals are tested.",
           "profile": "uefi-iso",
           "evidence": [
             "scripts/test-installer-qemu.py",
@@ -505,6 +521,14 @@
             "Select an RV64GC reference board and firmware",
             "Validate storage, USB/input, graphics, networking, audio, and power management"
           ]
+        },
+        {
+          "id": "physical-hardware-inventory-report",
+          "status": "under_review",
+          "tracking_prs": [
+            39
+          ],
+          "scope": "A privacy-limited, read-only hardware inventory report is integrated into Recovery Center and writes only to verified /run tmpfs. QEMU report-generation and unit-test validation are being run in PR #39; this is not physical-device support evidence."
         }
       ],
       "hardware_components": [

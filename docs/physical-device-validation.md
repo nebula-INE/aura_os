@@ -75,12 +75,16 @@ the value and then write the ISO:
 USB_DISK=/dev/disk/by-id/usb-REPLACE_WITH_THE_CONFIRMED_DEVICE
 test -b "$USB_DISK"
 lsblk -o PATH,MODEL,SIZE,TRAN,RM,MOUNTPOINTS "$USB_DISK"
+# Manually unmount every mounted partition listed under this USB device.
+# Example only; replace the partition path with the one shown by lsblk.
+sudo umount /dev/sdX1
 sudo dd if=aura-os-x86_64-uefi.iso of="$USB_DISK" bs=4M status=progress conv=fsync
 sync
 ```
 
 On macOS, use `diskutil list` to identify the whole USB disk (for example,
-`/dev/diskN`), unmount it, and write to the raw whole-disk device:
+`/dev/diskN`), unmount all of its mounted partitions with `diskutil unmountDisk`,
+and write to the raw whole-disk device:
 
 ```sh
 diskutil list
