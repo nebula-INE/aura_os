@@ -2,7 +2,7 @@
 
 > Status: Active bring-up
 > Project: aura_os
-> Last updated: 2026-12-01
+> Last updated: 2026-12-04
 
 ## 1. Vision
 
@@ -140,7 +140,7 @@ A custom kernel is out of initial scope. Reconsidering that decision would requi
 - [x] Extend installer-media Offline Rescue with an independent diagnostics collector for selected read-only Aura roots; collect static metadata without running target binaries and keep journal capture opt-in (ADR 0015).
 - [x] Add an explicit external backup wizard to Offline Rescue; retain the source read-only, require a separate ext4 destination, verify source/destination disk ancestry, require two confirmations, and record SHA-256/manifest data.
 - [x] Add read-only backup verification and UUID/architecture-bound root/EFI restore workflows with staged extraction, archive validation, and two typed confirmations; exercise backup, verification, cancellation, and restore in multi-architecture QEMU.
-- [ ] Add Aura Recovery Center as the Offline Rescue menu entry point for inspection, backup, verification, restore, diagnostics, advanced shell, and shutdown; complete menu-driven QEMU acceptance on all three target architectures (PR #38 CI pending).
+- [x] Add Aura Recovery Center as the Offline Rescue menu entry point for inspection, backup, verification, restore, diagnostics, advanced shell, hardware inventory, and shutdown; menu-driven QEMU acceptance passes on x86-64, AArch64, and RV64GC (PR #38).
 - [ ] Add explicit backup-first repair workflows for damaged filesystems, bootloader recreation, encryption recovery, and credential recovery.
 - [x] Add the initial wired network/time baseline: systemd-networkd DHCP and IPv6 RA, systemd-resolved DNS stub, and systemd-timesyncd with DHCP NTP plus Debian fallback.
 - [x] Validate DHCPv4 addressing, default route, IPv6 link-local addressing, DNS resolution, and timesyncd service activation on x86-64, AArch64, and RV64GC (CI run 44646382671). Actual NTP synchronization accuracy/time offset is not yet asserted.
@@ -157,7 +157,9 @@ A custom kernel is out of initial scope. Reconsidering that decision would requi
 ### Phase 3 — Hardware enablement
 
 - [x] Maintain a machine-readable hardware compatibility matrix for x86-64, AArch64, and RV64GC, with QEMU evidence and explicit physical-device gaps (`hardware/compatibility-matrix.json`; `docs/hardware-compatibility.md`). This completes support-status tracking only; physical reference-device validation remains open.
+- [x] Add a read-only physical hardware inventory report to Offline Rescue; it records non-secret PCI/USB/storage/network/input/display/audio identity to `/run` tmpfs and refuses persistent output when `/run` is not verified tmpfs. Unit and QEMU report-generation validation are included in PR #39 and remain pending CI; physical-device validation remains open.
 - [ ] Validate storage, USB/input, display, networking, audio, and power by priority.
+- [ ] Execute the staged physical USB boot, backup, backup verification, and restore acceptance procedure on named disposable reference devices (`docs/physical-device-validation.md`).
 - [x] Add optional desktop Wi-Fi management with iwd/iwctl, regulatory data, and systemd-networkd DHCP on x86-64, AArch64, and RV64GC build profiles; physical radio/firmware validation remains pending.
 - [ ] Prefer upstream Linux drivers when using Linux.
 - [ ] Track firmware licensing and redistribution constraints.

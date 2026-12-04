@@ -100,10 +100,11 @@ while :; do
   4) Restore a system backup (destructive)
   5) Create an offline diagnostic report
   6) Open advanced rescue shell
-  7) Power off
+  7) Collect a read-only hardware report
+  8) Power off
 
 MENU
-    printf 'Select Recovery Center action [1-7]: '
+    printf 'Select Recovery Center action [1-8]: '
     IFS= read -r choice || exit 0
 
     case "$choice" in
@@ -136,6 +137,9 @@ MENU
             exec /bin/sh -i
             ;;
         7)
+            run_action 'Collect read-only hardware inventory' hardware-report.sh
+            ;;
+        8)
             echo
             printf 'Type POWER OFF to shut down this rescue environment: '
             IFS= read -r confirmation || exit 0
@@ -147,7 +151,7 @@ MENU
             pause_for_menu
             ;;
         *)
-            echo 'Invalid selection. Choose a number from 1 to 7.'
+            echo 'Invalid selection. Choose a number from 1 to 8.'
             ;;
     esac
 done
