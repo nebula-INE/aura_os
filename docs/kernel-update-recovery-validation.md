@@ -13,7 +13,7 @@
 - The repository's `InRelease` can be authenticated with the pinned public key.
 - A local APT source can refresh package indexes.
 - An installed package status containing the previous kernel image and `aura-kernel` resolves an `apt-get upgrade --download-only` to the newer signed package version.
-- The upgrade plan includes both the image and lifecycle meta-package and does not schedule package removals.
+- The upgrade plan includes both the image and lifecycle meta-package and does not schedule package removals. Because this fixture intentionally republishes the same kernel release with a new Debian package revision, it does not assert retention of a prior, separately versioned kernel image.
 
 The upgrade fixture uses a repackaged test version of the same kernel release. It validates APT authentication and dependency resolution; it does **not** execute dpkg maintainer scripts, replace a running kernel, or prove that a new kernel boots.
 
