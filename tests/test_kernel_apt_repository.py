@@ -440,7 +440,7 @@ class SignedKernelAptRepositoryTests(unittest.TestCase):
         self.assertIn("Download complete and in download only mode", install_output)
 
 
-    def test_apt_upgrade_selects_signed_kernel_package_updates_without_removing_the_known_good_image(self) -> None:
+    def test_apt_upgrade_selects_signed_kernel_package_revision_without_scheduling_removals(self) -> None:
         """Resolve a real APT upgrade from installed v1 packages to signed v2 packages."""
         new_version = "6.18.64+aura2"
         new_packages = self.root / "upgrade-packages"
