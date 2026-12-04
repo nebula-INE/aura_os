@@ -241,7 +241,7 @@ class KernelLifecycleTests(unittest.TestCase):
             b"known-good-initrd-signature"
         )
         (self.root / "usr/share/aura-kernel/6.18.63.conf").write_text(
-            "AURA_KERNEL_ARCH=x86_64\nAURA_INITRAMFS_MODE=external\nAURA_KERNEL_MODULES=0\n",
+            "AURA_KERNEL_ARCH=aarch64\nAURA_INITRAMFS_MODE=external\nAURA_KERNEL_MODULES=0\n",
             encoding="ascii",
         )
         boot = self.root / "boot"
