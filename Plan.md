@@ -2,7 +2,7 @@
 
 > Status: Active bring-up
 > Project: aura_os
-> Last updated: 2026-12-01
+> Last updated: 2026-12-04
 
 ## 1. Vision
 
@@ -150,7 +150,10 @@ A custom kernel is out of initial scope. Reconsidering that decision would requi
 - [x] Add a tag-gated GitHub Pages publication workflow that preserves the cumulative repository. First production publication remains gated on the APT signing Secret/Variables and GitHub Pages setup.
 - [x] Retain known-good kernel versions and post-boot confirmation. The non-Secure-Boot path has a QEMU one-shot failed-candidate rollback test on RV64GC; installed Secure Boot uses signed manual fallback selection and intentionally does not rely on mutable grubenv (ADR 0023).
 - [x] Add package, repository signature, architecture index, local APT update, rootfs source-pinning, and QEMU console-normalization regression tests.
-- [ ] Complete failure-injection coverage for the signed Secure Boot manual-fallback path on x86-64/AArch64, then verify a real signed-repository kernel update before enabling the first production release.
+- [x] Add fail-closed signed-menu/kernel/initramfs preflight before Secure Boot alias replacement. Failure-injection tests prove an invalid known-good kernel signature and an invalid AArch64 fallback initramfs signature leave the current aliases and pending state unchanged (see [kernel update and recovery validation](docs/kernel-update-recovery-validation.md)).
+- [x] Add a signed local APT repository upgrade-solver test from installed kernel package state; the test verifies the newer image/meta packages are selected without package removals. This is a download-only solver test, not an installed-system update.
+- [ ] Execute a real signed-repository `apt-get update && apt-get upgrade` inside installed QEMU guests using two distinct bootable kernel releases; verify dpkg activation, first-boot confirmation, and failure recovery on x86-64, AArch64, and RV64GC.
+- [ ] Exercise the installed Secure Boot manual-fallback selection under firmware-enforced QEMU on x86-64/AArch64; keep production publication disabled until release-key provisioning and independent fingerprint publication are complete.
 
 **Exit criteria:** core system workflows behave consistently across all three targets.
 

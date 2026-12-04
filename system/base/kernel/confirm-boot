@@ -15,33 +15,65 @@ if [ "$RUNNING_VERSION" != "$VERSION" ]; then
         # GRUB signature enforcement intentionally avoids a mutable grubenv.
         # If the operator selected the fallback entry, make that verified
         # kernel the new current alias and clear the failed candidate.
-        copy_signed_pair() {
+        GRUB_CONFIG="$(path /boot/grub/aura-grub.cfg)"
+        GRUB_PUBLIC_KEY="$(path /usr/share/aura-kernel/secureboot/grub-trusted-key.gpg)"
+        [ -s "$GRUB_CONFIG" ] && [ -s "$GRUB_CONFIG.sig" ] && [ -s "$GRUB_PUBLIC_KEY" ] || {
+            echo "Aura Secure Boot: signed GRUB menu, signature, or trust key is missing." >&2
+            exit 1
+        }
+        command -v gpgv >/dev/null 2>&1 || {
+            echo "Aura Secure Boot: gpgv is unavailable; refusing fallback promotion." >&2
+            exit 1
+        }
+        gpgv --keyring "$GRUB_PUBLIC_KEY" "$GRUB_CONFIG.sig" "$GRUB_CONFIG" >/dev/null || {
+            echo "Aura Secure Boot: GRUB menu signature verification failed." >&2
+            exit 1
+        }
+        verify_signed_pair() {
             source_file="$1"
-            target_file="$2"
             [ -s "$source_file" ] && [ -s "$source_file.sig" ] || {
                 echo "Aura kernel: fallback file or signature is missing: $source_file" >&2
                 exit 1
             }
-            install -m 0644 "$source_file" "$target_file"
-            install -m 0644 "$source_file.sig" "$target_file.sig"
+            gpgv --keyring "$GRUB_PUBLIC_KEY" "$source_file.sig" "$source_file" >/dev/null || {
+                echo "Aura kernel: fallback signature verification failed: $source_file" >&2
+                exit 1
+            }
         }
-        copy_signed_pair \
-            "$(path "/boot/vmlinuz-aura-$RUNNING_VERSION")" \
-            "$(path /boot/vmlinuz-aura-current)"
+        copy_signed_pair() {
+            source_file="$1"
+            target_file="$2"
+            install -m 0644 "$source_file" "$target_file.tmp"
+            install -m 0644 "$source_file.sig" "$target_file.sig.tmp"
+            mv -f "$target_file.tmp" "$target_file"
+            mv -f "$target_file.sig.tmp" "$target_file.sig"
+        }
+        fallback_kernel="$(path "/boot/vmlinuz-aura-$RUNNING_VERSION")"
         fallback_config="$(path "/usr/share/aura-kernel/$RUNNING_VERSION.conf")"
         [ -s "$fallback_config" ] || { echo "Aura kernel: fallback metadata is missing." >&2; exit 1; }
         fallback_mode="$(sed -n 's/^AURA_INITRAMFS_MODE=//p' "$fallback_config")"
         case "$fallback_mode" in
-            external)
-                copy_signed_pair \
-                    "$(path "/boot/aura-initramfs-$RUNNING_VERSION.cpio.gz")" \
-                    "$(path /boot/aura-initramfs-current.cpio.gz)"
-                ;;
-            embedded) ;;
+            external|embedded) ;;
             *) echo "Aura kernel: invalid fallback initramfs mode." >&2; exit 1 ;;
         esac
+        verify_signed_pair "$fallback_kernel"
+        if [ "$fallback_mode" = external ]; then
+            verify_signed_pair "$(path "/boot/aura-initramfs-$RUNNING_VERSION.cpio.gz")"
+        fi
         MENU_GENERATOR="$(path /usr/lib/aura-kernel/update-grub-menu)"
-        [ -x "$MENU_GENERATOR" ] && "$MENU_GENERATOR"
+        [ -x "$MENU_GENERATOR" ] || {
+            echo "Aura kernel: signed GRUB menu generator is missing." >&2
+            exit 1
+        }
+
+        # All recovery inputs are authenticated before promoting any alias.
+        copy_signed_pair "$fallback_kernel" "$(path /boot/vmlinuz-aura-current)"
+        if [ "$fallback_mode" = external ]; then
+            copy_signed_pair \
+                "$(path "/boot/aura-initramfs-$RUNNING_VERSION.cpio.gz")" \
+                "$(path /boot/aura-initramfs-current.cpio.gz)"
+        fi
+        "$MENU_GENERATOR"
         rm -f "$PENDING"
         printf 'Aura kernel candidate %s failed; signed fallback %s is now current.\n' "$VERSION" "$RUNNING_VERSION"
     fi
