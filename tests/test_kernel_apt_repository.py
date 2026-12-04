@@ -126,7 +126,10 @@ class SignedKernelAptRepositoryTests(unittest.TestCase):
         architecture: str,
         depends: str,
         payload_path: str,
+        output_dir: Path | None = None,
     ) -> None:
+        target_packages = output_dir or self.packages
+        target_packages.mkdir(parents=True, exist_ok=True)
         root = self.root / f"stage-{package}-{architecture}-{payload_path.replace('/', '-')}"
         (root / "DEBIAN").mkdir(parents=True)
         (root / Path(payload_path).parent).mkdir(parents=True, exist_ok=True)
@@ -140,21 +143,21 @@ class SignedKernelAptRepositoryTests(unittest.TestCase):
             encoding="utf-8",
         )
         (root / payload_path).write_text("test payload\n", encoding="utf-8")
-        filename = f"{package}-{architecture}-{len(list(self.packages.glob('*.deb')))}.deb"
+        filename = f"{package}-{architecture}-{len(list(target_packages.glob('*.deb')))}.deb"
         subprocess.run(
             [
                 "dpkg-deb",
                 "--root-owner-group",
                 "--build",
                 str(root),
-                str(self.packages / filename),
+                str(target_packages / filename),
             ],
             check=True,
             capture_output=True,
             timeout=15,
         )
 
-    def _build(self) -> None:
+    def _build(self, packages: Path | None = None) -> None:
         env = os.environ.copy()
         env.update(
             {
@@ -166,7 +169,7 @@ class SignedKernelAptRepositoryTests(unittest.TestCase):
             }
         )
         result = subprocess.run(
-            ["bash", str(BUILDER), str(self.packages), str(self.repository)],
+            ["bash", str(BUILDER), str(packages or self.packages), str(self.repository)],
             cwd=ROOT,
             env=env,
             check=False,
@@ -436,6 +439,142 @@ class SignedKernelAptRepositoryTests(unittest.TestCase):
         self.assertIn(f"aura-kernel all {VERSION}", install_output)
         self.assertIn("Download complete and in download only mode", install_output)
 
+
+    def test_apt_upgrade_selects_signed_kernel_package_updates_without_removing_the_known_good_image(self) -> None:
+        """Resolve a real APT upgrade from installed v1 packages to signed v2 packages."""
+        new_version = "6.18.64+aura2"
+        new_packages = self.root / "upgrade-packages"
+        new_packages.mkdir()
+        for architecture in ("amd64", "arm64", "riscv64"):
+            self._make_deb(
+                IMAGE_PACKAGE,
+                new_version,
+                architecture,
+                "kmod",
+                "boot/vmlinuz-aura-6.18.64",
+                new_packages,
+            )
+            self._make_deb(
+                "aura-kernel",
+                new_version,
+                "all",
+                f"{IMAGE_PACKAGE} (= {new_version}), apt, gpgv, grub2-common, systemd",
+                "usr/share/aura-kernel/repository-upgrade-test",
+                new_packages,
+            )
+        self._build(new_packages)
+
+        keyring = self.root / "aura-apt-keyring.gpg"
+        subprocess.run(
+            [
+                "gpg",
+                "--batch",
+                "--yes",
+                "--dearmor",
+                "--output",
+                str(keyring),
+                str(self.public_key),
+            ],
+            check=True,
+            capture_output=True,
+            timeout=15,
+        )
+        apt_root = self.root / "apt-upgrade-state"
+        lists = apt_root / "lists"
+        (lists / "partial").mkdir(parents=True)
+        cache = apt_root / "cache"
+        (cache / "archives/partial").mkdir(parents=True)
+        status = apt_root / "status"
+        status.write_text(
+            "Package: apt\\n"
+            "Status: install ok installed\\n"
+            "Architecture: amd64\\n"
+            "Version: 2.7.14\\n\\n"
+            "Package: gpgv\\n"
+            "Status: install ok installed\\n"
+            "Architecture: amd64\\n"
+            "Version: 2.4.7-1\\n\\n"
+            "Package: grub2-common\\n"
+            "Status: install ok installed\\n"
+            "Architecture: amd64\\n"
+            "Version: 2.12-1\\n\\n"
+            "Package: systemd\\n"
+            "Status: install ok installed\\n"
+            "Architecture: amd64\\n"
+            "Version: 256-1\\n\\n"
+            "Package: kmod\\n"
+            "Status: install ok installed\\n"
+            "Architecture: amd64\\n"
+            "Version: 32+20240611-1\\n\\n"
+            f"Package: {IMAGE_PACKAGE}\\n"
+            "Status: install ok installed\\n"
+            "Architecture: amd64\\n"
+            f"Version: {VERSION}\\n\\n"
+            "Package: aura-kernel\\n"
+            "Status: install ok installed\\n"
+            "Architecture: all\\n"
+            f"Version: {VERSION}\\n"
+            f"Depends: {IMAGE_PACKAGE} (= {VERSION}), apt, gpgv, grub2-common, systemd\\n",
+            encoding="utf-8",
+        )
+        source = apt_root / "sources.list"
+        source.write_text(
+            f"deb [arch=amd64 signed-by={keyring}] file:{self.repository} stable main\\n",
+            encoding="utf-8",
+        )
+        options = [
+            "-o",
+            f"Dir::Etc::sourcelist={source}",
+            "-o",
+            "Dir::Etc::sourceparts=-",
+            "-o",
+            f"Dir::State::lists={lists}",
+            "-o",
+            f"Dir::State::status={status}",
+            "-o",
+            f"Dir::Cache={cache}",
+            "-o",
+            f"Dir::Cache::archives={cache / 'archives'}",
+            "-o",
+            f"Dir::Cache::archives::partial={cache / 'archives/partial'}",
+            "-o",
+            "Debug::NoLocking=1",
+            "-o",
+            "Acquire::Languages=none",
+            "-o",
+            "APT::Architecture=amd64",
+        ]
+        update = subprocess.run(
+            ["apt-get", *options, "update"],
+            check=False,
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+        self.assertEqual(update.returncode, 0, update.stdout + update.stderr)
+        upgrade = subprocess.run(
+            [
+                "apt-get",
+                *options,
+                "upgrade",
+                "--download-only",
+                "--yes",
+                "--no-install-recommends",
+            ],
+            check=False,
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+        self.assertEqual(upgrade.returncode, 0, upgrade.stdout + upgrade.stderr)
+        output = upgrade.stdout + upgrade.stderr
+        self.assertIn("The following packages will be upgraded:", output)
+        self.assertIn(IMAGE_PACKAGE, output)
+        self.assertIn("aura-kernel", output)
+        self.assertIn(f"{IMAGE_PACKAGE} amd64 {new_version}", output)
+        self.assertIn(f"aura-kernel all {new_version}", output)
+        self.assertNotIn("The following packages will be REMOVED:", output)
+        self.assertIn("Download complete and in download only mode", output)
 
     def test_wrong_public_key_cannot_verify_the_repository(self) -> None:
         self._build()
