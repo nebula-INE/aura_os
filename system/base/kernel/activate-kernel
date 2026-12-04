@@ -13,43 +13,93 @@ VERSION="$(sed -n '1p' "$VERSION_FILE")"
 [ -x "$GRUB_MENU" ] || { echo "Aura kernel: GRUB menu integration is missing." >&2; exit 1; }
 SECURE_BOOT_MARKER="$(path /etc/aura-kernel/secureboot)"
 if [ -f "$SECURE_BOOT_MARKER" ]; then
-    copy_signed_pair() {
+    GRUB_CONFIG="$(path /boot/grub/aura-grub.cfg)"
+    GRUB_PUBLIC_KEY="$(path /usr/share/aura-kernel/secureboot/grub-trusted-key.gpg)"
+    [ -s "$GRUB_CONFIG" ] && [ -s "$GRUB_CONFIG.sig" ] && [ -s "$GRUB_PUBLIC_KEY" ] || {
+        echo "Aura Secure Boot: signed GRUB menu, signature, or trust key is missing." >&2
+        exit 1
+    }
+    command -v gpgv >/dev/null 2>&1 || {
+        echo "Aura Secure Boot: gpgv is unavailable; refusing to stage an update." >&2
+        exit 1
+    }
+    gpgv --keyring "$GRUB_PUBLIC_KEY" "$GRUB_CONFIG.sig" "$GRUB_CONFIG" >/dev/null
+
+    verify_signed_pair() {
         source_file="$1"
-        target_file="$2"
         [ -s "$source_file" ] && [ -s "$source_file.sig" ] || {
             echo "Aura kernel: signed boot file or its detached signature is missing: $source_file" >&2
             exit 1
         }
-        install -m 0644 "$source_file" "$target_file"
-        install -m 0644 "$source_file.sig" "$target_file.sig"
+        gpgv --keyring "$GRUB_PUBLIC_KEY" "$source_file.sig" "$source_file" >/dev/null || {
+            echo "Aura kernel: signature verification failed: $source_file" >&2
+            exit 1
+        }
+    }
+    copy_signed_pair() {
+        source_file="$1"
+        target_file="$2"
+        install -m 0644 "$source_file" "$target_file.tmp"
+        install -m 0644 "$source_file.sig" "$target_file.sig.tmp"
+        mv -f "$target_file.tmp" "$target_file"
+        mv -f "$target_file.sig.tmp" "$target_file.sig"
     }
 
-    copy_signed_pair "$(path "/boot/vmlinuz-aura-$VERSION")" "$(path /boot/vmlinuz-aura-current)"
+    VERSION_CONFIG="$(path "/usr/share/aura-kernel/$VERSION.conf")"
+    [ -s "$VERSION_CONFIG" ] || {
+        echo "Aura kernel: version metadata is missing: $VERSION_CONFIG" >&2
+        exit 1
+    }
+    INITRAMFS_MODE="$(sed -n 's/^AURA_INITRAMFS_MODE=//p' "$VERSION_CONFIG")"
+    case "$INITRAMFS_MODE" in
+        external|embedded) ;;
+        *) echo "Aura kernel: invalid installed initramfs mode: $INITRAMFS_MODE" >&2; exit 1 ;;
+    esac
+    verify_signed_pair "$(path "/boot/vmlinuz-aura-$VERSION")"
+    if [ "$INITRAMFS_MODE" = external ]; then
+        verify_signed_pair "$(path "/boot/aura-initramfs-$VERSION.cpio.gz")"
+    fi
+
     PREVIOUS="$VERSION"
     if [ -s "$KNOWN_GOOD" ]; then
         candidate="$(sed -n '1p' "$KNOWN_GOOD")"
-        if [ "$candidate" != "$VERSION" ] &&
-           [ -s "$(path "/boot/vmlinuz-aura-$candidate")" ] &&
-           [ -s "$(path "/boot/vmlinuz-aura-$candidate.sig")" ]; then
+        if [ "$candidate" != "$VERSION" ]; then
+            previous_kernel="$(path "/boot/vmlinuz-aura-$candidate")"
+            [ -s "$previous_kernel" ] || {
+                echo "Aura kernel: known-good kernel image is missing: $candidate" >&2
+                exit 1
+            }
+            previous_config="$(path "/usr/share/aura-kernel/$candidate.conf")"
+            [ -s "$previous_config" ] || {
+                echo "Aura kernel: known-good kernel metadata is missing: $candidate" >&2
+                exit 1
+            }
+            previous_mode="$(sed -n 's/^AURA_INITRAMFS_MODE=//p' "$previous_config")"
+            [ "$previous_mode" = "$INITRAMFS_MODE" ] || {
+                echo "Aura kernel: known-good initramfs mode does not match the candidate." >&2
+                exit 1
+            }
+            verify_signed_pair "$previous_kernel"
+            if [ "$INITRAMFS_MODE" = external ]; then
+                verify_signed_pair "$(path "/boot/aura-initramfs-$candidate.cpio.gz")"
+            fi
             PREVIOUS="$candidate"
         fi
     fi
-    copy_signed_pair "$(path "/boot/vmlinuz-aura-$PREVIOUS")" "$(path /boot/vmlinuz-aura-fallback)"
 
-    VERSION_CONFIG="$(path "/usr/share/aura-kernel/$VERSION.conf")"
-    INITRAMFS_MODE="$(sed -n 's/^AURA_INITRAMFS_MODE=//p' "$VERSION_CONFIG")"
-    case "$INITRAMFS_MODE" in
-        external)
-            copy_signed_pair \
-                "$(path "/boot/aura-initramfs-$VERSION.cpio.gz")" \
-                "$(path /boot/aura-initramfs-current.cpio.gz)"
-            copy_signed_pair \
-                "$(path "/boot/aura-initramfs-$PREVIOUS.cpio.gz")" \
-                "$(path /boot/aura-initramfs-fallback.cpio.gz)"
-            ;;
-        embedded) ;;
-        *) echo "Aura kernel: invalid installed initramfs mode: $INITRAMFS_MODE" >&2; exit 1 ;;
-    esac
+    # Do not touch the boot aliases until every source artifact and the signed
+    # menu have passed verification. A failed update must leave the last
+    # known-good aliases intact for manual recovery.
+    copy_signed_pair "$(path "/boot/vmlinuz-aura-$VERSION")" "$(path /boot/vmlinuz-aura-current)"
+    copy_signed_pair "$(path "/boot/vmlinuz-aura-$PREVIOUS")" "$(path /boot/vmlinuz-aura-fallback)"
+    if [ "$INITRAMFS_MODE" = external ]; then
+        copy_signed_pair \
+            "$(path "/boot/aura-initramfs-$VERSION.cpio.gz")" \
+            "$(path /boot/aura-initramfs-current.cpio.gz)"
+        copy_signed_pair \
+            "$(path "/boot/aura-initramfs-$PREVIOUS.cpio.gz")" \
+            "$(path /boot/aura-initramfs-fallback.cpio.gz)"
+    fi
     "$GRUB_MENU"
 else
     "$GRUB_MENU"
