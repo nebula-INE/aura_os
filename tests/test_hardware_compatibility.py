@@ -58,9 +58,15 @@ class HardwareCompatibilityMatrixTests(unittest.TestCase):
     def test_under_review_capability_requires_tracking_pr(self) -> None:
         matrix = copy.deepcopy(self.matrix)
         capability = next(
-            item for item in matrix["architectures"][0]["capabilities"]
-            if item["status"] == "under_review"
+            (
+                item for item in matrix["architectures"][0]["capabilities"]
+                if item["status"] == "under_review"
+            ),
+            None,
         )
+        if capability is None:
+            capability = matrix["architectures"][0]["capabilities"][0]
+            capability["status"] = "under_review"
         capability["tracking_prs"] = []
         errors = validate_matrix(matrix)
         self.assertTrue(any("needs positive tracking_prs" in item for item in errors))
