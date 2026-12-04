@@ -34,20 +34,21 @@ class KernelLifecycleTests(unittest.TestCase):
         )
         menu = self.root / "usr/lib/aura-kernel/update-grub-menu"
         menu.write_text(
-            "#!/bin/sh\nprintf 'menu:update\\n' >> \"$AURA_TEST_LOG\"\n",
+            "#!/bin/sh\nprintf 'menu:update\n' >> \"$AURA_TEST_LOG\"\n",
             encoding="utf-8",
         )
         menu.chmod(0o755)
-        self.command("grub-editenv", 'touch "$1"\nprintf \'editenv:%s:%s\\n\' "$1" "$2" >> "$AURA_TEST_LOG"')
-        self.command("grub-set-default", 'printf \'default:%s\\n\' "$1" >> "$AURA_TEST_LOG"')
-        self.command("grub-reboot", 'printf \'reboot:%s\\n\' "$1" >> "$AURA_TEST_LOG"')
-        self.command("apt-mark", 'printf \'apt-mark:%s\\n\' "$*" >> "$AURA_TEST_LOG"')
-        self.command("apt-cache", 'printf "Package: %s\\n" "$2"')
+        self.command("grub-editenv", 'touch "$1"\nprintf \'editenv:%s:%s\n\' "$1" "$2" >> "$AURA_TEST_LOG"')
+        self.command("grub-set-default", 'printf \'default:%s\n\' "$1" >> "$AURA_TEST_LOG"')
+        self.command("grub-reboot", 'printf \'reboot:%s\n\' "$1" >> "$AURA_TEST_LOG"')
+        self.command("apt-mark", 'printf \'apt-mark:%s\n\' "$*" >> "$AURA_TEST_LOG"')
+        self.command("apt-cache", 'printf "Package: %s\n" "$2"')
         self.command(
             "dpkg-query",
-            'printf \'aura-kernel-image-6.18.63\\naura-kernel-image-6.18.64\\n\'',
+            'printf \'aura-kernel-image-6.18.63\naura-kernel-image-6.18.64\n\'',
         )
-        self.command("uname", 'printf \'%s\\n\' "$FAKE_UNAME_RELEASE"')
+        self.command("uname", 'printf \'%s\n\' "$FAKE_UNAME_RELEASE"')
+        self.command("gpgv", "exit 0")
 
     def tearDown(self) -> None:
         self.temp.cleanup()
@@ -91,7 +92,7 @@ class KernelLifecycleTests(unittest.TestCase):
     def prepare_secure_boot_trust(self) -> None:
         secureboot = self.root / "etc/aura-kernel"
         secureboot.mkdir(parents=True, exist_ok=True)
-        (secureboot / "secureboot").write_text("enabled\\n", encoding="ascii")
+        (secureboot / "secureboot").write_text("enabled\n", encoding="ascii")
         trust = self.root / "usr/share/aura-kernel/secureboot/grub-trusted-key.gpg"
         trust.parent.mkdir(parents=True, exist_ok=True)
         trust.write_bytes(b"test public key")
@@ -141,8 +142,7 @@ class KernelLifecycleTests(unittest.TestCase):
         self.assertFalse(any(line.startswith("default:") for line in self.log_lines()))
 
     def test_secure_boot_activation_stages_signed_current_and_fallback_aliases(self) -> None:
-        (self.root / "etc/aura-kernel").mkdir(parents=True)
-        (self.root / "etc/aura-kernel/secureboot").write_text("enabled\n", encoding="ascii")
+        self.prepare_secure_boot_trust()
         for version in ("6.18.63", "6.18.64"):
             (self.root / "boot" / f"vmlinuz-aura-{version}.sig").write_bytes(
                 f"signature-{version}".encode("ascii")
@@ -170,8 +170,7 @@ class KernelLifecycleTests(unittest.TestCase):
         self.assertFalse(any(line.startswith("reboot:") for line in self.log_lines()))
 
     def test_secure_boot_manual_fallback_selection_restores_current_alias(self) -> None:
-        (self.root / "etc/aura-kernel").mkdir(parents=True)
-        (self.root / "etc/aura-kernel/secureboot").write_text("enabled\n", encoding="ascii")
+        self.prepare_secure_boot_trust()
         (self.root / "var/lib/aura-kernel/pending").write_text("6.18.64\n", encoding="ascii")
         (self.root / "boot/vmlinuz-aura-6.18.63.sig").write_bytes(b"known-good-signature")
         (self.root / "boot/aura-initramfs-6.18.63.cpio.gz").write_bytes(b"known-good-initrd")
@@ -198,7 +197,7 @@ class KernelLifecycleTests(unittest.TestCase):
                 f"signature-{version}".encode("ascii")
             )
             (self.root / "usr/share/aura-kernel" / f"{version}.conf").write_text(
-                "AURA_KERNEL_ARCH=x86_64\\nAURA_INITRAMFS_MODE=external\\nAURA_KERNEL_MODULES=0\\n",
+                "AURA_KERNEL_ARCH=x86_64\nAURA_INITRAMFS_MODE=external\nAURA_KERNEL_MODULES=0\n",
                 encoding="ascii",
             )
             (self.root / "boot" / f"aura-initramfs-{version}.cpio.gz").write_bytes(
@@ -214,7 +213,7 @@ class KernelLifecycleTests(unittest.TestCase):
         (boot / "aura-initramfs-current.cpio.gz.sig").write_bytes(b"preserved-initrd-signature")
         self.command(
             "gpgv",
-            'case "$*" in *vmlinuz-aura-6.18.63*) exit 1 ;; esac\\nexit 0',
+            'case "$*" in *vmlinuz-aura-6.18.63*) exit 1 ;; esac\nexit 0',
         )
 
         result = self.run_script(ACTIVATE)
@@ -234,7 +233,7 @@ class KernelLifecycleTests(unittest.TestCase):
     def test_secure_boot_fallback_rejects_bad_initramfs_signature_before_promotion(self) -> None:
         self.prepare_secure_boot_trust()
         (self.root / "var/lib/aura-kernel/pending").write_text(
-            "6.18.64\\n", encoding="ascii"
+            "6.18.64\n", encoding="ascii"
         )
         (self.root / "boot/vmlinuz-aura-6.18.63.sig").write_bytes(b"known-good-signature")
         (self.root / "boot/aura-initramfs-6.18.63.cpio.gz").write_bytes(b"known-good-initrd")
@@ -242,7 +241,7 @@ class KernelLifecycleTests(unittest.TestCase):
             b"known-good-initrd-signature"
         )
         (self.root / "usr/share/aura-kernel/6.18.63.conf").write_text(
-            "AURA_KERNEL_ARCH=x86_64\\nAURA_INITRAMFS_MODE=external\\nAURA_KERNEL_MODULES=0\\n",
+            "AURA_KERNEL_ARCH=x86_64\nAURA_INITRAMFS_MODE=external\nAURA_KERNEL_MODULES=0\n",
             encoding="ascii",
         )
         boot = self.root / "boot"
@@ -254,13 +253,13 @@ class KernelLifecycleTests(unittest.TestCase):
         )
         self.command(
             "gpgv",
-            'case "$*" in *aura-initramfs-6.18.63.cpio.gz*) exit 1 ;; esac\\nexit 0',
+            'case "$*" in *aura-initramfs-6.18.63.cpio.gz*) exit 1 ;; esac\nexit 0',
         )
 
         result = self.run_script(CONFIRM, FAKE_UNAME_RELEASE="6.18.63")
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("fallback signature verification failed", result.stderr)
-        self.assertEqual((self.root / "var/lib/aura-kernel/pending").read_text(), "6.18.64\\n")
+        self.assertEqual((self.root / "var/lib/aura-kernel/pending").read_text(), "6.18.64\n")
         self.assertEqual((boot / "vmlinuz-aura-current").read_bytes(), b"failed-candidate")
         self.assertEqual(
             (boot / "vmlinuz-aura-current.sig").read_bytes(),
