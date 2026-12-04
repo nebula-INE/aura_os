@@ -58,6 +58,10 @@ done
   echo "error: offline rescue diagnostics entry point is missing." >&2
   exit 1
 }
+[[ -s "$ROOT_DIR/system/base/installer/hardware-report.sh" ]] || {
+  echo "error: read-only hardware report entry point is missing." >&2
+  exit 1
+}
 [[ -s "$ROOT_DIR/system/base/installer/recovery-center.sh" ]] || {
   echo "error: Aura Recovery Center entry point is missing." >&2
   exit 1
@@ -90,6 +94,8 @@ install -D -m 0755 "$ROOT_DIR/system/base/installer/diagnose.sh" \
   "$ROOTFS_DIR/usr/lib/aura/installer/diagnose.sh"
 install -D -m 0755 "$ROOT_DIR/system/base/installer/recovery-center.sh" \
   "$ROOTFS_DIR/usr/lib/aura/installer/recovery-center.sh"
+install -D -m 0755 "$ROOT_DIR/system/base/installer/hardware-report.sh" \
+  "$ROOTFS_DIR/usr/lib/aura/installer/hardware-report.sh"
 install -D -m 0755 "$ROOT_DIR/system/base/installer/verify-media.sh" \
   "$ROOTFS_DIR/usr/lib/aura/installer/verify-media.sh"
 install -D -m 0644 "$AURA_RELEASE_PUBLIC_KEY_FILE" \
@@ -99,7 +105,7 @@ chmod 1777 "$ROOTFS_DIR/tmp"
 
 for command_name in lsblk sfdisk blockdev wipefs mkfs.fat mkfs.ext4 blkid \
                     udevadm tar grub-install mount umount swapon install basename sha256sum \
-                    findmnt e2fsck sed awk grep poweroff du df date sync mktemp \
+                    findmnt e2fsck sed awk grep poweroff uname du df date sync mktemp \
                     mv rm tr id dirname find chmod readlink openssl dpkg; do
   if ! chroot "$ROOTFS_DIR" /bin/sh -c "command -v '$command_name' >/dev/null 2>&1"; then
     echo "error: installer runtime is missing required command: $command_name" >&2
@@ -128,6 +134,7 @@ cat "$ARCHIVE.sha256"
   printf 'Installer entry point: /init\n'
   printf 'Installer program: /usr/lib/aura/installer/install.sh\n'
   printf 'Recovery Center: /usr/lib/aura/installer/recovery-center.sh\n'
+  printf 'Hardware inventory: /usr/lib/aura/installer/hardware-report.sh (read-only, RAM output)\n'
   printf 'Offline diagnostics: /usr/lib/aura/installer/diagnose.sh (read-only, RAM output)\n'
   printf 'Media verification: Ed25519 signed manifest + SHA-256 payload hashes\n'
   printf 'Trusted public key: /etc/aura/installer-release-key.pub\n'

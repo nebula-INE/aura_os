@@ -85,10 +85,11 @@ hardware, battery reporting, suspend, or resume.
 
 ## Open validation
 
-Install-to-disk, installed-system boot, and Offline Rescue integration are
-tracked in the current review PRs; the machine-readable matrix identifies
-those as `under_review` and links the PR numbers. Do not treat an in-progress
-CI run or a draft PR as a passed validation.
+Install-to-disk, installed-system boot, and Offline Rescue integration now pass
+the three-architecture QEMU installer workflow, including Recovery Center
+diagnostics, backup, backup verification, cancelled restore, and restore. The
+machine-readable matrix records this as `qemu_validated`. This remains emulator
+evidence; it does not imply physical USB boot or peripheral support.
 
 No physical reference device is yet marked as validated for any of the three
 architectures. Before making a device-support claim, choose an exact device

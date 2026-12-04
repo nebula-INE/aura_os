@@ -32,7 +32,8 @@ installed system's userspace.
    the installer's verified `/run` tmpfs and disappear at shutdown.
 6. **Open advanced rescue shell** — provides a shell for administrators who
    need the underlying read-only inspection commands.
-7. **Power off** — requires the exact phrase `POWER OFF` before shutdown.
+7. **Collect a read-only hardware report** — records non-secret hardware inventory to a private directory under verified `/run` tmpfs. The report excludes disk UUIDs, device serial numbers, network addresses, credentials, and kernel logs; it disappears at shutdown. Review it before sharing.
+8. **Power off** — requires the exact phrase `POWER OFF` before shutdown.
 
 After each completed or cancelled tool, the menu returns to the Recovery
 Center. A failed tool reports its exit status and does not cause the menu to
@@ -44,6 +45,7 @@ continue with another action automatically.
   flow verifies that the mount is read-only and that journal replay suppression
   is visible as `noload` or its `norecovery` alias.
 - EFI system partitions are mounted read-only.
+- The hardware inventory action only reads `/proc` and `/sys` plus read-only `lsblk`/`findmnt` metadata; it writes a text report and SHA-256 sidecar only to verified `/run` tmpfs.
 - The Recovery Center itself does not format disks, repair filesystems, rewrite
   bootloaders, reset credentials, install packages, or change installed-system
   configuration.
@@ -79,3 +81,7 @@ restore, and diagnostics. Automated filesystem repair, bootloader recreation,
 encryption recovery, credential recovery, and graphical recovery are not
 implemented by this menu. Do not infer support for those operations from the
 presence of the Recovery Center.
+
+## Physical-device validation
+
+Recovery Center's QEMU integration tests do not validate real firmware, USB controllers, removable-media behavior, or physical peripherals. Follow the staged [physical reference-device validation procedure](physical-device-validation.md) before making any hardware-support claim. The first stage boots into Rescue only and does not install or restore a system.
