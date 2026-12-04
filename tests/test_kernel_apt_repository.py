@@ -459,7 +459,7 @@ class SignedKernelAptRepositoryTests(unittest.TestCase):
                 new_version,
                 "all",
                 f"{IMAGE_PACKAGE} (= {new_version}), apt, gpgv, grub2-common, systemd",
-                "usr/share/aura-kernel/repository-upgrade-test",
+                f"usr/share/aura-kernel/repository-upgrade-test-{architecture}",
                 new_packages,
             )
         self._build(new_packages)
