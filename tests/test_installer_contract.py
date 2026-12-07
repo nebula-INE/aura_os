@@ -155,6 +155,7 @@ class InstallerContractTests(unittest.TestCase):
         self.assertIn("hardware-report.sh", builder)
         self.assertIn("hardware-report.sh", workflow)
         self.assertIn("AURA_HARDWARE_REPORT_READY", qemu_test)
+        self.assertIn('hardware_checksum = f"{hardware_report}.sha256"', qemu_test)
         self.assertIn("AURA_HARDWARE_REPORT_VALIDATED", qemu_test)
         self.assertIn("sha256sum --check --status", qemu_test)
         self.assertIn("findmnt -n -o FSTYPE --mountpoint /run", qemu_test)
