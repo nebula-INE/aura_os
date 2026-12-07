@@ -88,7 +88,7 @@ hardware, battery reporting, suspend, or resume.
 Install-to-disk, installed-system boot, and Offline Rescue integration pass
 the three-architecture QEMU installer workflow, including Recovery Center
 diagnostics, backup, backup verification, cancelled restore, and restore.
-These capabilities are recorded as `qemu_validated`. PR #39 adds a hardware
+These capabilities are recorded as `qemu_validated`. PR #41 adds a hardware
 inventory report and corresponding QEMU exercise; its new report-generation
 validation is still pending CI. All of this is emulator evidence and does not
 imply physical USB boot or peripheral support.
