@@ -298,11 +298,11 @@ def run_offline_rescue(architecture: str, iso: Path, disk: Path, efi_disk: Path,
         child.expect("AURA_RECOVERY_CENTER_READY", timeout=30)
         child.expect_exact("Select Recovery Center action [1-8]:", timeout=30)
         child.sendline("7")
-        child.expect(
-            r"AURA_HARDWARE_REPORT_READY path=(\S+) checksum=(\S+)", timeout=30
-        )
+        child.expect(r"AURA_HARDWARE_REPORT_READY path=(\S+)", timeout=30)
         hardware_report = child.match.group(1)
-        hardware_checksum = child.match.group(2)
+        # The sidecar path is defined by the report format. Derive it locally
+        # rather than parsing a long serial-console line that may be truncated.
+        hardware_checksum = f"{hardware_report}.sha256"
         if not re.fullmatch(
             r"/run/aura-hardware-[^/]+/hardware-report\.txt", hardware_report
         ):
