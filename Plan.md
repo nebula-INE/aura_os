@@ -2,7 +2,7 @@
 
 > Status: Active bring-up
 > Project: aura_os
-> Last updated: 2026-12-04
+> Last updated: 2026-12-07
 
 ## 1. Vision
 
@@ -160,7 +160,7 @@ A custom kernel is out of initial scope. Reconsidering that decision would requi
 ### Phase 3 — Hardware enablement
 
 - [x] Maintain a machine-readable hardware compatibility matrix for x86-64, AArch64, and RV64GC, with QEMU evidence and explicit physical-device gaps (`hardware/compatibility-matrix.json`; `docs/hardware-compatibility.md`). This completes support-status tracking only; physical reference-device validation remains open.
-- [ ] Add a privacy-limited, read-only hardware inventory report to Offline Rescue; write the report and SHA-256 sidecar only to verified `/run` tmpfs. Unit and three-architecture QEMU report-generation tests must pass before marking this complete; physical-device validation remains separate.
+- [x] Add a privacy-limited, read-only hardware inventory report to Offline Rescue; write the report and SHA-256 sidecar only to verified `/run` tmpfs. Unit privacy tests and installer QEMU report-generation tests pass on x86-64, AArch64, and RV64GC (PR #41); physical-device validation remains separate.
 - [ ] Execute the staged physical USB boot, backup, backup verification, and restore acceptance procedure on named disposable reference devices (`docs/physical-device-validation.md`).
 - [ ] Validate storage, USB/input, display, networking, audio, and power by priority.
 - [x] Add optional desktop Wi-Fi management with iwd/iwctl, regulatory data, and systemd-networkd DHCP on x86-64, AArch64, and RV64GC build profiles; physical radio/firmware validation remains pending.
