@@ -298,7 +298,20 @@ def run_offline_rescue(architecture: str, iso: Path, disk: Path, efi_disk: Path,
         child.expect("AURA_RECOVERY_CENTER_READY", timeout=30)
         child.expect_exact("Select Recovery Center action [1-8]:", timeout=30)
         child.sendline("7")
-        child.expect("AURA_HARDWARE_REPORT_READY", timeout=30)
+        child.expect(
+            r"AURA_HARDWARE_REPORT_READY path=(\S+) checksum=(\S+)", timeout=30
+        )
+        hardware_report = child.match.group(1)
+        hardware_checksum = child.match.group(2)
+        if not re.fullmatch(
+            r"/run/aura-hardware-[^/]+/hardware-report\.txt", hardware_report
+        ):
+            raise RuntimeError(
+                f"hardware report escaped its private /run directory: {hardware_report}"
+            )
+        if hardware_checksum != f"{hardware_report}.sha256":
+            raise RuntimeError("hardware report checksum path does not match the report")
+
         child.expect("Press Enter to return to Recovery Center:", timeout=30)
         child.sendline("")
         child.expect_exact("Select Recovery Center action [1-8]:", timeout=30)
@@ -346,6 +359,24 @@ def run_offline_rescue(architecture: str, iso: Path, disk: Path, efi_disk: Path,
             "&& echo AURA_RESCUE_DIAGNOSTICS_ARCHIVE_OK"
         )
         child.expect("AURA_RESCUE_DIAGNOSTICS_ARCHIVE_OK", timeout=30)
+        hardware_report_check = (
+            "set -eu; "
+            f"report={shlex.quote(hardware_report)}; "
+            f"checksum={shlex.quote(hardware_checksum)}; "
+            "test -s \"$report\" && test -s \"$checksum\" "
+            "&& test \"$(findmnt -n -o FSTYPE --mountpoint /run)\" = tmpfs "
+            "&& test \"$(stat -c %a \"$(dirname \"$report\")\")\" = 700 "
+            "&& test \"$(stat -c %a \"$report\")\" = 600 "
+            "&& test \"$(stat -c %a \"$checksum\")\" = 600 "
+            "&& (cd \"$(dirname \"$report\")\" "
+            "&& sha256sum --check --status \"$(basename \"$checksum\")\") "
+            "&& ! grep -Eiq "
+            "'([[:xdigit:]]{8}-){4}[[:xdigit:]]{12}|([[:xdigit:]]{2}:){5}[[:xdigit:]]{2}|([0-9]{1,3}\\\\.){3}[0-9]{1,3}|/(home|media|mnt)/' "
+            "\"$report\" "
+            "&& echo AURA_HARDWARE_REPORT_VALIDATED"
+        )
+        child.sendline(hardware_report_check)
+        child.expect("AURA_HARDWARE_REPORT_VALIDATED", timeout=30)
         child.sendline("poweroff --force --force")
         child.expect(pexpect.EOF, timeout=120)
         child.close()
