@@ -119,11 +119,11 @@ class HardwareReportTests(unittest.TestCase):
             env=self.env,
         )
         self.assertEqual(result.returncode, 0, result.stderr)
-        match = re.search(r"AURA_HARDWARE_REPORT_READY path=(\S+) checksum=(\S+)", result.stdout)
+        match = re.search(r"AURA_HARDWARE_REPORT_READY path=(\S+)", result.stdout)
         self.assertIsNotNone(match, result.stdout)
         assert match is not None
         report = Path(match.group(1))
-        checksum = Path(match.group(2))
+        checksum = Path(f"{report}.sha256")
         self.assertTrue(report.is_file())
         self.assertTrue(checksum.is_file())
         self.assertEqual(stat.S_IMODE(report.stat().st_mode), 0o600)
