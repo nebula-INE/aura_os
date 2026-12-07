@@ -125,11 +125,11 @@ for property in model compatible; do
 done >> "$REPORT" 2>&1
 
 section "Block storage (no UUIDs or serial numbers)"
-lsblk --paths --output NAME,TYPE,SIZE,TRAN,VENDOR,MODEL,RO,MOUNTPOINTS 2>&1 |
+lsblk --noheadings --output KNAME,TYPE,SIZE,TRAN,VENDOR,MODEL,RO 2>&1 |
     sed -n '1,160p' >> "$REPORT" || true
 
-section "Mounted filesystems"
-findmnt --output TARGET,FSTYPE,OPTIONS 2>&1 |
+section "Mounted filesystem types (mount paths and options excluded)"
+findmnt --noheadings --output FSTYPE 2>&1 |
     sed -n '1,160p' >> "$REPORT" || true
 
 section "USB devices (serial numbers excluded)"
