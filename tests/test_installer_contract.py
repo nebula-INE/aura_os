@@ -110,7 +110,7 @@ class InstallerContractTests(unittest.TestCase):
         self.assertIn("/usr/lib/aura/installer/recovery-center.sh", rescue)
         self.assertIn("AURA_RECOVERY_CENTER_READY", recovery_center)
         self.assertIn("No automatic filesystem repair", recovery_center)
-        self.assertIn("Select Recovery Center action [1-7]", recovery_center)
+        self.assertIn("Select Recovery Center action [1-8]", recovery_center)
         self.assertIn("backup.sh", recovery_center)
         self.assertIn("restore.sh --verify-only", recovery_center)
         self.assertIn("diagnose.sh", recovery_center)
@@ -139,6 +139,7 @@ class InstallerContractTests(unittest.TestCase):
             "Create an offline diagnostic report",
             "Open advanced rescue shell",
             "Power off",
+            "Collect a read-only hardware report",
         ):
             self.assertIn(option, center)
 
@@ -146,12 +147,17 @@ class InstallerContractTests(unittest.TestCase):
         self.assertIn("run_action 'Verify backup (read-only)' restore.sh --verify-only", center)
         self.assertIn("run_action 'Restore system backup' restore.sh", center)
         self.assertIn("run_action 'Collect offline diagnostics' diagnose.sh", center)
+        self.assertIn("run_action 'Collect read-only hardware inventory' hardware-report.sh", center)
         self.assertIn("Press Enter to return to Recovery Center", center)
         self.assertIn("Type POWER OFF", center)
         self.assertIn("exec /bin/sh /usr/lib/aura/installer/recovery-center.sh", rescue)
         self.assertIn("recovery-center.sh", builder)
+        self.assertIn("hardware-report.sh", builder)
+        self.assertIn("hardware-report.sh", workflow)
+        self.assertIn("AURA_HARDWARE_REPORT_READY", qemu_test)
+        self.assertIn("child.sendline(\"7\")", qemu_test)
         self.assertIn("recovery-center.sh", workflow)
-        self.assertIn("Select Recovery Center action [1-7]", qemu_test)
+        self.assertIn("Select Recovery Center action [1-8]", qemu_test)
         self.assertIn('child.sendline("5")', qemu_test)
         self.assertIn('child.sendline("2")', qemu_test)
 
