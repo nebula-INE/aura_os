@@ -371,7 +371,7 @@ def run_offline_rescue(architecture: str, iso: Path, disk: Path, efi_disk: Path,
             "&& (cd \"$(dirname \"$report\")\" "
             "&& sha256sum --check --status \"$(basename \"$checksum\")\") "
             "&& ! grep -Eiq "
-            "'([[:xdigit:]]{8}-){4}[[:xdigit:]]{12}|([[:xdigit:]]{2}:){5}[[:xdigit:]]{2}|([0-9]{1,3}\\\\.){3}[0-9]{1,3}|/(home|media|mnt)/' "
+            "'([[:xdigit:]]{8}-){4}[[:xdigit:]]{12}|([[:xdigit:]]{2}:){5}[[:xdigit:]]{2}|([0-9]{1,3}[.]){3}[0-9]{1,3}|/(home|media|mnt)/' "
             "\"$report\" "
             "&& echo AURA_HARDWARE_REPORT_VALIDATED"
         )
