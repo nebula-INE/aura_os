@@ -43,11 +43,11 @@ class HardwareReportTests(unittest.TestCase):
 
         self._write_command(
             "findmnt",
-            'printf "%s\\n" "${MOCK_RUN_FS:-tmpfs}"\n',
+            'case " $* " in *" --mountpoint "*) printf "%s\\n" "${MOCK_RUN_FS:-tmpfs}" ;; *) printf "ext4\\ntmpfs\\n" ;; esac\n',
         )
         self._write_command(
             "lsblk",
-            'printf "NAME TYPE SIZE TRAN VENDOR MODEL RO MOUNTPOINTS\\n/dev/mock disk 64G usb Example MockDisk 0 \\n"\n',
+            'printf "KNAME TYPE SIZE TRAN VENDOR MODEL RO\\nsda disk 64G usb Example MockDisk 0\\n"\n',
         )
 
         (self.proc / "cpuinfo").write_text(
@@ -130,6 +130,12 @@ class HardwareReportTests(unittest.TestCase):
         self.assertEqual(stat.S_IMODE(report.parent.stat().st_mode), 0o700)
 
         payload = report.read_text(encoding="utf-8")
+        report_source = SCRIPT.read_text(encoding="utf-8")
+        self.assertIn("lsblk --noheadings --output KNAME,TYPE,SIZE,TRAN,VENDOR,MODEL,RO", report_source)
+        self.assertIn("findmnt --noheadings --output FSTYPE", report_source)
+        self.assertNotIn("MOUNTPOINTS", report_source)
+        self.assertNotIn("--output TARGET", report_source)
+
         self.assertIn("Architecture:", payload)
         self.assertIn("Aura Test CPU", payload)
         self.assertIn("Physical Test Platform", payload)
