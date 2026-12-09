@@ -180,7 +180,7 @@ test "$new_version" != "$old_version"
 test "$(cat /var/lib/aura-kernel/pending)" = "$new_version"
 test -s "/boot/vmlinuz-aura-$new_version"
 dpkg-query -W "aura-kernel-image-$new_version" >/dev/null
-test "$(dpkg-query -W -f='\${Version}' aura-kernel)" = {shlex.quote(candidate_package_version)}
+test "$(dpkg-query -W -f='${{Version}}' aura-kernel)" = {shlex.quote(candidate_package_version)}
 if [ "{args.arch}" != riscv64 ]; then
   test -s "/boot/aura-initramfs-$new_version.cpio.gz"
 fi
@@ -236,7 +236,7 @@ test "$(cat /var/lib/aura-kernel/known-good)" = "$candidate"
 test ! -e /var/lib/aura-kernel/pending
 test -s "/boot/vmlinuz-aura-$candidate"
 dpkg-query -W "aura-kernel-image-$candidate" >/dev/null
-test "$(dpkg-query -W -f='\${Version}' aura-kernel)" = {shlex.quote(candidate_package_version)}
+test "$(dpkg-query -W -f='${{Version}}' aura-kernel)" = {shlex.quote(candidate_package_version)}
 echo "AURA_KERNEL_APT_UPDATE_BOOT_CONFIRMED kernel=$(uname -r)"
 """
             run_sudo_script(
