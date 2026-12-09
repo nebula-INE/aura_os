@@ -298,19 +298,8 @@ def run_offline_rescue(architecture: str, iso: Path, disk: Path, efi_disk: Path,
         child.expect("AURA_RECOVERY_CENTER_READY", timeout=30)
         child.expect_exact("Select Recovery Center action [1-8]:", timeout=30)
         child.sendline("7")
-        child.expect(r"AURA_HARDWARE_REPORT_READY path=(\S+)", timeout=30)
-        hardware_report = child.match.group(1)
-        # The sidecar path is defined by the report format. Derive it locally
-        # rather than parsing a long serial-console line that may be truncated.
-        hardware_checksum = f"{hardware_report}.sha256"
-        if not re.fullmatch(
-            r"/run/aura-hardware-[^/]+/hardware-report\.txt", hardware_report
-        ):
-            raise RuntimeError(
-                f"hardware report escaped its private /run directory: {hardware_report}"
-            )
-        if hardware_checksum != f"{hardware_report}.sha256":
-            raise RuntimeError("hardware report checksum path does not match the report")
+        # Keep the console marker short; discover the report inside the guest later.
+        child.expect_exact("AURA_HARDWARE_REPORT_READY", timeout=30)
 
         child.expect("Press Enter to return to Recovery Center:", timeout=30)
         child.sendline("")
@@ -361,18 +350,22 @@ def run_offline_rescue(architecture: str, iso: Path, disk: Path, efi_disk: Path,
         child.expect("AURA_RESCUE_DIAGNOSTICS_ARCHIVE_OK", timeout=30)
         hardware_report_check = (
             "set -eu; "
-            f"report={shlex.quote(hardware_report)}; "
-            f"checksum={shlex.quote(hardware_checksum)}; "
-            "test -s \"$report\" && test -s \"$checksum\" "
-            "&& test \"$(findmnt -n -o FSTYPE --mountpoint /run)\" = tmpfs "
-            "&& test \"$(stat -c %a \"$(dirname \"$report\")\")\" = 700 "
-            "&& test \"$(stat -c %a \"$report\")\" = 600 "
-            "&& test \"$(stat -c %a \"$checksum\")\" = 600 "
-            "&& (cd \"$(dirname \"$report\")\" "
-            "&& sha256sum --check --status \"$(basename \"$checksum\")\") "
-            "&& ! grep -Eiq "
+            # Discover the report under the verified tmpfs in the guest. Avoid
+            # sending long paths through a serial console that may wrap them.
+            "set -- /run/aura-hardware-*/hardware-report.txt; "
+            'test "$#" -eq 1; '
+            'report=$1; checksum="$report.sha256"; '
+            'case "$report" in /run/aura-hardware-*/hardware-report.txt) ;; *) exit 1 ;; esac; '
+            'test -s "$report" && test -s "$checksum" '
+            '&& test "$(findmnt -n -o FSTYPE --mountpoint /run)" = tmpfs '
+            '&& test "$(stat -c %a "$(dirname "$report")")" = 700 '
+            '&& test "$(stat -c %a "$report")" = 600 '
+            '&& test "$(stat -c %a "$checksum")" = 600 '
+            '&& (cd "$(dirname "$report")" '
+            '&& sha256sum --check --status "$(basename "$checksum")") '
+            '&& ! grep -Eiq '
             "'([[:xdigit:]]{8}-){4}[[:xdigit:]]{12}|([[:xdigit:]]{2}:){5}[[:xdigit:]]{2}|([0-9]{1,3}[.]){3}[0-9]{1,3}|/(home|media|mnt)/' "
-            "\"$report\" "
+            '"$report" '
             "&& echo AURA_HARDWARE_REPORT_VALIDATED"
         )
         child.sendline(hardware_report_check)
