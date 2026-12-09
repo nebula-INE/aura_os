@@ -170,7 +170,7 @@ for source in /etc/apt/sources.list.d/*.list /etc/apt/sources.list.d/*.sources; 
   [ -f "$source" ] || continue
   mv "$source" "$backup/$(basename "$source")"
 done
-printf '%s' {shlex.quote("{trust_key_b64}")} | base64 --decode > /usr/share/keyrings/aura-kernel-update-test.gpg
+printf '%s' {shlex.quote(trust_key_b64)} | base64 --decode > /usr/share/keyrings/aura-kernel-update-test.gpg
 chmod 0644 /usr/share/keyrings/aura-kernel-update-test.gpg
 printf 'deb [arch={deb_arch} signed-by=/usr/share/keyrings/aura-kernel-update-test.gpg] %s stable main\\n' "$repo_url" > /etc/apt/sources.list.d/aura-kernel-update-test.list
 apt-get update -o Acquire::AllowInsecureRepositories=false -o APT::Get::AllowUnauthenticated=false
