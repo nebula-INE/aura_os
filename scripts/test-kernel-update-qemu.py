@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import base64
 import functools
 import http.server
 import os
@@ -113,6 +114,9 @@ def main() -> int:
     candidate_package_version = (
         repository / "KERNEL-PACKAGE-VERSION.txt"
     ).read_text(encoding="ascii").strip()
+    trust_key_b64 = base64.b64encode(
+        (repository / "aura-kernel-archive-keyring.gpg").read_bytes()
+    ).decode("ascii")
     if not candidate_release or not candidate_package_version:
         raise RuntimeError("candidate package metadata is empty")
 
@@ -166,7 +170,7 @@ for source in /etc/apt/sources.list.d/*.list /etc/apt/sources.list.d/*.sources; 
   [ -f "$source" ] || continue
   mv "$source" "$backup/$(basename "$source")"
 done
-curl --fail --silent --show-error "$repo_url/aura-kernel-archive-keyring.gpg" -o /usr/share/keyrings/aura-kernel-update-test.gpg
+printf '%s' {shlex.quote("{trust_key_b64}")} | base64 --decode > /usr/share/keyrings/aura-kernel-update-test.gpg
 chmod 0644 /usr/share/keyrings/aura-kernel-update-test.gpg
 printf 'deb [arch={deb_arch} signed-by=/usr/share/keyrings/aura-kernel-update-test.gpg] %s stable main\\n' "$repo_url" > /etc/apt/sources.list.d/aura-kernel-update-test.list
 apt-get update -o Acquire::AllowInsecureRepositories=false -o APT::Get::AllowUnauthenticated=false
