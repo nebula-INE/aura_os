@@ -1,6 +1,6 @@
 # Kernel update and recovery validation
 
-- **Status:** Core lifecycle checks and signed-repository APT upgrade resolution are covered by automated tests; installed-guest repository updates and firmware-level Secure Boot fallback remain open.
+- **Status:** The three-architecture installed-guest APT update test is wired into CI; its result must remain pending until that workflow completes. Firmware-level Secure Boot manual-fallback validation remains open.
 - **Scope:** APT/dpkg kernel updates, known-good retention, candidate confirmation, and recovery across x86-64, AArch64, and RV64GC.
 - **Date:** 2026-12-04
 
@@ -16,6 +16,40 @@
 - The upgrade plan includes both the image and lifecycle meta-package and does not schedule package removals. Because this fixture intentionally republishes the same kernel release with a new Debian package revision, it does not assert retention of a prior, separately versioned kernel image.
 
 The upgrade fixture uses a repackaged test version of the same kernel release. It validates APT authentication and dependency resolution; it does **not** execute dpkg maintainer scripts, replace a running kernel, or prove that a new kernel boots.
+
+### Installed-guest signed APT update (CI integration)
+
+The installer workflow now builds a second kernel release for each architecture
+using an isolated output directory and the suffix
+`-zz-aura-ci-update`. It packages that real kernel image and its matching
+initramfs/module payload separately from the version installed by the ISO.
+x86-64 and AArch64 candidate boot files use the same UEFI and GRUB signing
+identities as the installed image; the disposable APT repository has its own
+per-job Ed25519 signing key.
+
+For each architecture, CI creates a one-architecture APT repository containing
+the candidate image and matching `aura-kernel` meta package. The Release and
+InRelease metadata are signed. QEMU exposes the repository to the installed
+guest through the host-side user network; the guest trusts it only through a
+temporary `Signed-By` keyring. The test temporarily isolates the guest's other
+APT sources, executes a real `apt-get update` and
+`apt-get upgrade --with-new-pkgs`, and restores the original source files
+before rebooting.
+
+The guest checks that dpkg installed the new versioned image package, the
+package maintainer hooks staged the candidate, and the pending version matches
+the candidate metadata. It then reboots from the installed disk and verifies
+that `uname -r`, `known-good`, and the installed package all identify the
+candidate while `pending` has been cleared by the first-boot confirmation
+service. This checks the complete successful update path rather than only APT's
+download-only dependency solver.
+
+The workflow enforces QEMU Secure Boot for x86-64 and AArch64. RV64GC is tested
+through its current UEFI boot path without claiming Secure Boot support. This
+new scenario verifies successful APT update and first-boot confirmation; it
+does not yet inject a failed candidate into the same APT-updated installation.
+The existing runtime failed-candidate test remains separate, and firmware-level
+Secure Boot manual fallback is still a release gate.
 
 ### Package lifecycle and non-Secure-Boot recovery
 
@@ -36,12 +70,11 @@ The unit tests use a controllable `gpgv` stub to inject verification failures. C
 
 ## Remaining release gates
 
-1. Build two distinct, bootable kernel releases for each target and publish them to a disposable signed APT repository using a CI-only signing key.
-2. Install the first version into a disposable Aura guest, execute a real `apt-get update && apt-get upgrade` inside the guest, and verify that dpkg runs the package hooks and stages the candidate.
-3. Boot and confirm the new release; inject a failed non-Secure-Boot candidate and verify known-good recovery on x86-64, AArch64, and RV64GC.
-4. With Secure Boot enabled in QEMU on x86-64 and AArch64, stage a signed candidate that cannot complete boot, explicitly select the signed fallback entry, and verify that fallback promotion updates the current alias without using mutable `grubenv`.
-5. Keep production publication disabled until the production APT signing key, independently published fingerprint, repository hosting, key rotation/revocation procedure, and recovery process are established.
-6. Keep physical-device and firmware-owner-key enrollment claims separate from QEMU evidence. No Secure Boot support claim is made for RV64GC.
+1. Confirm the new installed-guest APT update workflow passes on x86-64, AArch64, and RV64GC; retain the workflow logs and run ID as evidence.
+2. Inject a failed candidate after a real APT update and validate automatic/manual known-good recovery on all supported boot paths. Keep the existing RISC-V runtime rollback result distinct from Secure Boot manual-fallback evidence.
+3. With Secure Boot enforced in QEMU on x86-64 and AArch64, stage a signed candidate that cannot complete boot, explicitly select the signed fallback entry, and verify fallback promotion without mutable `grubenv`.
+4. Keep production publication disabled until the production APT signing key, independently published fingerprint, repository hosting, key rotation/revocation procedure, and recovery process are established.
+5. Keep physical-device and firmware-owner-key enrollment claims separate from QEMU evidence. No Secure Boot support claim is made for RV64GC.
 
 ## Commands
 
@@ -49,6 +82,7 @@ Run the focused unit suites from the repository root:
 
 ```sh
 python3 -m unittest discover -s tests -p 'test_kernel_lifecycle.py' -v
+python3 -m unittest discover -s tests -p 'test_kernel_update_repository.py' -v
 python3 -m unittest discover -s tests -p 'test_kernel_apt_repository.py' -v
 python3 -m unittest discover -s tests -p 'test_grub_signature_enforcement.py' -v
 ```

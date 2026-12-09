@@ -6,10 +6,19 @@ TARGET_ARCH="${TARGET_ARCH:-}"
 source "$ROOT_DIR/kernel/linux-version.env"
 SOURCE_DIR="$ROOT_DIR/build/kernel-src/linux-$LINUX_KERNEL_VERSION-git"
 BASE_OUT_DIR="$ROOT_DIR/build/kernel"
-OUT_DIR="$ROOT_DIR/build/kernel-installed-build/$TARGET_ARCH"
-OUTPUT_DIR="$ROOT_DIR/build/kernel-installed/$TARGET_ARCH"
+OUT_DIR="${AURA_KERNEL_BUILD_DIR:-$ROOT_DIR/build/kernel-installed-build/$TARGET_ARCH}"
+OUTPUT_DIR="${AURA_KERNEL_OUTPUT_DIR:-$ROOT_DIR/build/kernel-installed/$TARGET_ARCH}"
 INITRAMFS_ROOTFS="$ROOT_DIR/build/initramfs/rootfs"
 JOBS="${JOBS:-$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 2)}"
+AURA_KERNEL_LOCALVERSION="${AURA_KERNEL_LOCALVERSION:-}"
+KERNEL_MAKE_ARGS=()
+if [[ -n "$AURA_KERNEL_LOCALVERSION" ]]; then
+  [[ "$AURA_KERNEL_LOCALVERSION" =~ ^-[A-Za-z0-9.+_~-]+$ ]] || {
+    echo "error: AURA_KERNEL_LOCALVERSION must be a safe dash-prefixed suffix." >&2
+    exit 2
+  }
+  KERNEL_MAKE_ARGS+=("LOCALVERSION=$AURA_KERNEL_LOCALVERSION")
+fi
 AURA_SECURE_BOOT="${AURA_SECURE_BOOT:-0}"
 UEFI_PRIVATE_KEY_FILE="${AURA_UEFI_SECURE_BOOT_PRIVATE_KEY_FILE:-}"
 UEFI_CERT_FILE="${AURA_UEFI_SECURE_BOOT_CERT_FILE:-}"
@@ -148,7 +157,7 @@ fi
 "$SOURCE_DIR/scripts/config" "${config_args[@]}"
 
 ARCH="$ARCH" CROSS_COMPILE="$CROSS_COMPILE" \
-  make -C "$SOURCE_DIR" O="$OUT_DIR" olddefconfig
+  make -C "$SOURCE_DIR" O="$OUT_DIR" "${KERNEL_MAKE_ARGS[@]}" olddefconfig
 
 for option in CONFIG_BLK_DEV_INITRD CONFIG_EFI CONFIG_EFI_STUB CONFIG_EFI_PARTITION; do
   grep -qx "${option}=y" "$OUT_DIR/.config" || {
@@ -192,9 +201,9 @@ done
 
 echo "Building the GRUB-loaded EFI-stub kernel for $TARGET_ARCH..."
 ARCH="$ARCH" CROSS_COMPILE="$CROSS_COMPILE" \
-  make -C "$SOURCE_DIR" O="$OUT_DIR" -j"$JOBS" "$IMAGE_TARGET"
+  make -C "$SOURCE_DIR" O="$OUT_DIR" "${KERNEL_MAKE_ARGS[@]}" -j"$JOBS" "$IMAGE_TARGET"
 
-KERNEL_RELEASE="$(make -s -C "$SOURCE_DIR" O="$OUT_DIR" kernelrelease)"
+KERNEL_RELEASE="$(make -s -C "$SOURCE_DIR" O="$OUT_DIR" "${KERNEL_MAKE_ARGS[@]}" kernelrelease)"
 [[ -n "$KERNEL_RELEASE" ]] || { echo "error: could not determine installed kernel release." >&2; exit 1; }
 printf '%s\n' "$KERNEL_RELEASE" > "$OUTPUT_DIR/kernelrelease"
 
@@ -211,10 +220,10 @@ if grep -qx 'CONFIG_MODULES=y' "$OUT_DIR/.config"; then
   done
   echo "Building loadable modules for $TARGET_ARCH ($KERNEL_RELEASE)..."
   ARCH="$ARCH" CROSS_COMPILE="$CROSS_COMPILE" \
-    make -C "$SOURCE_DIR" O="$OUT_DIR" -j"$JOBS" modules
+    make -C "$SOURCE_DIR" O="$OUT_DIR" "${KERNEL_MAKE_ARGS[@]}" -j"$JOBS" modules
   mkdir -p "$MODULES_ROOT"
   ARCH="$ARCH" CROSS_COMPILE="$CROSS_COMPILE" \
-    make -C "$SOURCE_DIR" O="$OUT_DIR" modules_install \
+    make -C "$SOURCE_DIR" O="$OUT_DIR" "${KERNEL_MAKE_ARGS[@]}" modules_install \
       INSTALL_MOD_PATH="$MODULES_ROOT" INSTALL_MOD_STRIP=1
   MODULES_TREE="$MODULES_ROOT/lib/modules/$KERNEL_RELEASE"
   [[ -d "$MODULES_TREE" ]] || {

@@ -18,6 +18,10 @@ on:
       - "scripts/build-installer-initramfs.sh"
       - "scripts/build-installed-kernel.sh"
       - "scripts/build-kernel-package.sh"
+      - "scripts/build-kernel-update-test-repository.sh"
+      - "scripts/test-kernel-update-qemu.py"
+      - "tests/test_kernel_update_repository.py"
+      - "docs/kernel-update-recovery-validation.md"
       - "scripts/build-kernel-apt-repository.sh"
       - "scripts/prepare-apt-repository-key.sh"
       - "tests/test_kernel_apt_repository.py"
@@ -73,6 +77,10 @@ on:
       - "scripts/build-installer-initramfs.sh"
       - "scripts/build-installed-kernel.sh"
       - "scripts/build-kernel-package.sh"
+      - "scripts/build-kernel-update-test-repository.sh"
+      - "scripts/test-kernel-update-qemu.py"
+      - "tests/test_kernel_update_repository.py"
+      - "docs/kernel-update-recovery-validation.md"
       - "scripts/build-kernel-apt-repository.sh"
       - "scripts/prepare-apt-repository-key.sh"
       - "scripts/build-kernel-efi-iso.sh"
@@ -158,7 +166,7 @@ jobs:
             scripts/prepare-uefi-secureboot-key.sh scripts/sign-efi-image.sh \
             scripts/verify-kernel-modules.sh scripts/prepare-grub-signing-key.sh \
             scripts/build-signed-grub-efi.sh scripts/build-grub-image-in-container.sh scripts/prepare-qemu-secureboot-vars.sh \
-            scripts/build-kernel-apt-repository.sh scripts/prepare-apt-repository-key.sh scripts/ensure-ubuntu-apt-sources.sh
+            scripts/build-kernel-apt-repository.sh scripts/prepare-apt-repository-key.sh scripts/ensure-ubuntu-apt-sources.sh scripts/build-kernel-update-test-repository.sh
           sh -n system/base/installer/init system/base/installer/install.sh \
             system/base/installer/rescue.sh system/base/installer/backup.sh \
             system/base/installer/restore.sh system/base/installer/diagnose.sh \
@@ -167,7 +175,7 @@ jobs:
             system/base/kernel/confirm-boot system/base/kernel/postinst \
             system/base/kernel/image-prerm system/base/kernel/image-postrm
           sh -n system/base/recovery/aura-recovery-banner
-          python3 -m py_compile scripts/test-installer-qemu.py
+          python3 -m py_compile scripts/test-installer-qemu.py scripts/test-kernel-update-qemu.py
           python3 -m unittest discover -s tests -p 'test_installer_contract.py' -v
           python3 -m unittest discover -s tests -p 'test_offline_diagnose.py' -v
           python3 -m unittest discover -s tests -p 'test_hardware_report.py' -v
@@ -177,6 +185,7 @@ jobs:
           python3 -m unittest discover -s tests -p 'test_grub_signature_enforcement.py' -v
           python3 -m unittest discover -s tests -p 'test_kernel_package.py' -v
           python3 -m unittest discover -s tests -p 'test_kernel_apt_repository.py' -v
+          python3 -m unittest discover -s tests -p 'test_kernel_update_repository.py' -v
           python3 -m unittest discover -s tests -p 'test_kernel_lifecycle.py' -v
           python3 -m unittest discover -s tests -p 'test_base_rootfs.py' -v
           python3 -m unittest discover -s tests -p 'test_aura_firstboot.py' -v
@@ -346,6 +355,59 @@ jobs:
           AURA_SECURE_BOOT: "1"
         run: bash scripts/build-kernel-package.sh
 
+      - name: Build a second bootable kernel release for APT update validation
+        env:
+          TARGET_ARCH: ${{ matrix.target_arch }}
+          JOBS: "2"
+          AURA_SECURE_BOOT: "1"
+          AURA_KERNEL_LOCALVERSION: "-zz-aura-ci-update"
+        run: |
+          set -euo pipefail
+          # Reuse the already compiled objects; only the release-specific image metadata needs rebuilding.
+          export AURA_KERNEL_BUILD_DIR="$GITHUB_WORKSPACE/build/kernel-installed-build/${TARGET_ARCH}"
+          export AURA_KERNEL_OUTPUT_DIR="$GITHUB_WORKSPACE/build/kernel-installed/${TARGET_ARCH}-update"
+          bash scripts/build-installed-kernel.sh
+          export KERNEL_RELEASE="$(cat "$AURA_KERNEL_OUTPUT_DIR/kernelrelease")"
+          export KERNEL_IMAGE="$AURA_KERNEL_OUTPUT_DIR/vmlinuz-$TARGET_ARCH"
+          export INITRAMFS_IMAGE="$GITHUB_WORKSPACE/build/initramfs/aura-initramfs-$TARGET_ARCH.cpio.gz"
+          export OUTPUT_DIR="$GITHUB_WORKSPACE/build/kernel-packages/${TARGET_ARCH}-update"
+          export MODULES_ROOT="$AURA_KERNEL_OUTPUT_DIR/modules-root"
+          export MODULES_ENABLED_FILE="$AURA_KERNEL_OUTPUT_DIR/modules-enabled"
+          export MODULE_SIGNATURE_REPORT="$AURA_KERNEL_OUTPUT_DIR/modules-signatures.txt"
+          bash scripts/build-kernel-package.sh
+
+      - name: Prepare a disposable APT repository signing identity
+        run: |
+          set -euo pipefail
+          key_dir="$RUNNER_TEMP/aura-kernel-update-test-key"
+          mkdir -p "$key_dir"
+          chmod 0700 "$key_dir"
+          gpg --homedir "$key_dir" --batch --yes --pinentry-mode loopback --passphrase "" \
+            --quick-generate-key "Aura OS Kernel Update CI <kernel-update-ci@example.invalid>" ed25519 sign 1d
+          fingerprint="$(gpg --homedir "$key_dir" --batch --with-colons --list-keys | \
+            awk -F: '$1 == "fpr" { print toupper($10); exit }')"
+          [[ "$fingerprint" =~ ^[A-F0-9]{40,64}$ ]]
+          gpg --homedir "$key_dir" --batch --armor --export "$fingerprint" > "$key_dir/public.asc"
+          gpg --homedir "$key_dir" --batch --yes --pinentry-mode loopback --passphrase "" \
+            --armor --export-secret-keys "$fingerprint" > "$key_dir/private.asc"
+          chmod 0600 "$key_dir/private.asc"
+          {
+            echo "AURA_APT_REPOSITORY_PRIVATE_KEY_FILE=$key_dir/private.asc"
+            echo "AURA_APT_REPOSITORY_PUBLIC_KEY_FILE=$key_dir/public.asc"
+            echo "AURA_APT_REPOSITORY_FINGERPRINT=$fingerprint"
+            echo "AURA_APT_GNUPGHOME=$key_dir"
+          } >> "$GITHUB_ENV"
+
+      - name: Build and sign the disposable candidate APT repository
+        env:
+          TARGET_ARCH: ${{ matrix.target_arch }}
+        run: |
+          mkdir -p "$GITHUB_WORKSPACE/build/kernel-update-repository/$TARGET_ARCH"
+          bash scripts/build-kernel-update-test-repository.sh \
+            "$GITHUB_WORKSPACE/build/kernel-packages/${TARGET_ARCH}-update" \
+            "$GITHUB_WORKSPACE/build/kernel-update-repository/$TARGET_ARCH" \
+            "$TARGET_ARCH"
+
       - name: Build firmware-signed GRUB with mandatory kernel verification
         if: matrix.target_arch == 'x86_64' || matrix.target_arch == 'aarch64'
         env:
@@ -399,6 +461,21 @@ jobs:
               --disk "$GITHUB_WORKSPACE/build/qemu-installer/aura-$TARGET_ARCH-target.raw"
           fi
 
+      - name: Run signed APT kernel update and confirm the new boot
+        env:
+          TARGET_ARCH: ${{ matrix.target_arch }}
+        run: |
+          set -euo pipefail
+          args=(
+            --arch "$TARGET_ARCH"
+            --disk "$GITHUB_WORKSPACE/build/qemu-installer/aura-$TARGET_ARCH-target.raw"
+            --repository "$GITHUB_WORKSPACE/build/kernel-update-repository/$TARGET_ARCH"
+          )
+          if [[ "$TARGET_ARCH" == "x86_64" || "$TARGET_ARCH" == "aarch64" ]]; then
+            args+=(--secure-boot)
+          fi
+          python3 scripts/test-kernel-update-qemu.py "${args[@]}"
+
       - name: Upload ISO, disk metadata, logs, and build provenance
         if: always()
         uses: actions/upload-artifact@v4
@@ -425,6 +502,9 @@ jobs:
             build/kernel/source-verification.txt
             build/kernel-installed/${{ matrix.target_arch }}/*
             build/kernel-packages/${{ matrix.target_arch }}/*.deb
+            build/kernel-packages/${{ matrix.target_arch }}-update/*.deb
+            build/kernel-update-repository/${{ matrix.target_arch }}/**
+            build/qemu-installer/aura-${{ matrix.target_arch }}-apt-kernel-update-*.log
             build/grub-secureboot/${{ matrix.target_arch }}/*
             build/qemu-installer/*.log
             build/qemu-installer/*.sfdisk
@@ -439,6 +519,7 @@ jobs:
           rm -rf "$RUNNER_TEMP/aura-uefi-secureboot"
           rm -rf "$RUNNER_TEMP/aura-grub-signing"
           rm -rf "$RUNNER_TEMP/aura-qemu-secureboot"
+          rm -rf "$RUNNER_TEMP/aura-kernel-update-test-key"
 
   publish-kernel-apt-repository:
     name: Publish signed Aura kernel APT repository
