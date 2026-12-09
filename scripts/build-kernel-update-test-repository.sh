@@ -135,6 +135,8 @@ gpg --homedir "$GNUPGHOME_DIR" --batch --yes --pinentry-mode loopback \
   --output "$DIST_DIR/Release.gpg" "$DIST_DIR/Release"
 
 install -m 0644 "$PUBLIC_KEY_FILE" "$OUTPUT_REPOSITORY/aura-kernel-archive-key.asc"
+gpg --batch --yes --dearmor \
+  --output "$OUTPUT_REPOSITORY/aura-kernel-archive-keyring.gpg" "$PUBLIC_KEY_FILE"
 printf '%s\n' "$public_fingerprint" > "$OUTPUT_REPOSITORY/KEY-FINGERPRINT.txt"
 printf '%s\n' "$KERNEL_RELEASE" > "$OUTPUT_REPOSITORY/KERNEL-RELEASE.txt"
 printf '%s\n' "$IMAGE_VERSION" > "$OUTPUT_REPOSITORY/KERNEL-PACKAGE-VERSION.txt"
