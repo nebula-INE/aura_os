@@ -363,7 +363,8 @@ jobs:
           AURA_KERNEL_LOCALVERSION: "-zz-aura-ci-update"
         run: |
           set -euo pipefail
-          export AURA_KERNEL_BUILD_DIR="$GITHUB_WORKSPACE/build/kernel-installed-build/${TARGET_ARCH}-update"
+          # Reuse the already compiled objects; only the release-specific image metadata needs rebuilding.
+          export AURA_KERNEL_BUILD_DIR="$GITHUB_WORKSPACE/build/kernel-installed-build/${TARGET_ARCH}"
           export AURA_KERNEL_OUTPUT_DIR="$GITHUB_WORKSPACE/build/kernel-installed/${TARGET_ARCH}-update"
           bash scripts/build-installed-kernel.sh
           export KERNEL_RELEASE="$(cat "$AURA_KERNEL_OUTPUT_DIR/kernelrelease")"
