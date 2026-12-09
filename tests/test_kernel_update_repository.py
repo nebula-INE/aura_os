@@ -231,6 +231,8 @@ class SignedKernelUpdateTestRepositoryTests(unittest.TestCase):
             .strip(),
             PACKAGE_VERSION,
         )
+        self.assertTrue((self.repository / "aura-kernel-archive-key.asc").is_file())
+        self.assertTrue((self.repository / "aura-kernel-archive-keyring.gpg").is_file())
         self.assertEqual(len(list((self.repository / "pool").rglob("*.deb"))), 2)
 
     def test_repository_builder_rejects_a_wrong_pinned_fingerprint(self) -> None:
