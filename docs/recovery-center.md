@@ -67,10 +67,12 @@ and RV64GC. It enters the menu from Offline Rescue, creates a diagnostic
 report, creates a backup on a separate ext4 virtual disk, verifies a backup,
 cancels a restore when the final confirmation is deliberately incorrect, and
 performs a restore after simulated root and EFI payload damage. For the
-hardware report, it also verifies that the reported files remain under `/run`,
-the filesystem is tmpfs, directory/file permissions are private, the SHA-256
-sidecar verifies, and common UUID, MAC, IPv4, and user mount-path patterns are
-absent. The workflow checks that source and backup images are not modified by
+hardware report, the QEMU harness waits for a short, path-free completion
+marker and discovers the report from inside the guest under `/run` (rather
+than parsing a potentially wrapped path from the serial console). It verifies
+that the report remains on tmpfs, directory/file permissions are private, the
+SHA-256 sidecar verifies, and common UUID, MAC, IPv4, and user mount-path
+patterns are absent. The workflow checks that source and backup images are not modified by
 read-only inspection or verification.
 
 QEMU coverage is emulator evidence. Physical USB storage, device firmware,

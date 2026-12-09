@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import hashlib
 import os
-import re
 import stat
 import subprocess
 import tempfile
@@ -119,10 +118,10 @@ class HardwareReportTests(unittest.TestCase):
             env=self.env,
         )
         self.assertEqual(result.returncode, 0, result.stderr)
-        match = re.search(r"AURA_HARDWARE_REPORT_READY path=(\S+)", result.stdout)
-        self.assertIsNotNone(match, result.stdout)
-        assert match is not None
-        report = Path(match.group(1))
+        self.assertEqual(result.stdout.strip(), "AURA_HARDWARE_REPORT_READY")
+        reports = list(self.out_dir.glob("aura-hardware-*/hardware-report.txt"))
+        self.assertEqual(len(reports), 1, reports)
+        report = reports[0]
         checksum = Path(f"{report}.sha256")
         self.assertTrue(report.is_file())
         self.assertTrue(checksum.is_file())

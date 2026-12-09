@@ -212,4 +212,4 @@ capture_text "Kernel version details" "$PROC_ROOT/version" 4
     sha256sum "hardware-report.txt" > "hardware-report.txt.sha256"
 )
 
-printf 'AURA_HARDWARE_REPORT_READY path=%s\n' "$REPORT"
+printf 'AURA_HARDWARE_REPORT_READY\n'
