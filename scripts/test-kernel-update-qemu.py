@@ -105,7 +105,7 @@ def main() -> int:
     disk = args.disk.resolve()
     repository = args.repository.resolve()
     require_file(disk, "installed Aura QEMU disk")
-    require_file(repository / "aura-kernel-archive-key.asc", "disposable APT public key")
+    require_file(repository / "aura-kernel-archive-keyring.gpg", "disposable dearmored APT trust key")
     require_file(repository / "dists/stable/InRelease", "signed APT InRelease metadata")
     require_file(repository / "KERNEL-RELEASE.txt", "candidate kernel release metadata")
     require_file(repository / "KERNEL-PACKAGE-VERSION.txt", "candidate package version metadata")
@@ -166,8 +166,7 @@ for source in /etc/apt/sources.list.d/*.list /etc/apt/sources.list.d/*.sources; 
   [ -f "$source" ] || continue
   mv "$source" "$backup/$(basename "$source")"
 done
-curl --fail --silent --show-error "$repo_url/aura-kernel-archive-key.asc" -o /tmp/aura-kernel-update-test.asc
-gpg --batch --yes --dearmor --output /usr/share/keyrings/aura-kernel-update-test.gpg /tmp/aura-kernel-update-test.asc
+curl --fail --silent --show-error "$repo_url/aura-kernel-archive-keyring.gpg" -o /usr/share/keyrings/aura-kernel-update-test.gpg
 chmod 0644 /usr/share/keyrings/aura-kernel-update-test.gpg
 printf 'deb [arch={deb_arch} signed-by=/usr/share/keyrings/aura-kernel-update-test.gpg] %s stable main\\n' "$repo_url" > /etc/apt/sources.list.d/aura-kernel-update-test.list
 apt-get update -o Acquire::AllowInsecureRepositories=false -o APT::Get::AllowUnauthenticated=false
