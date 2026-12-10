@@ -52,12 +52,16 @@ the successful first-boot confirmation test remains independent.
 After a real signed APT upgrade, the failure-injection run exercises the
 architecture-specific recovery contract:
 
-- On RV64GC, it changes only the newly generated one-shot candidate GRUB
-  entry to request a deliberately nonexistent root UUID. The failed candidate
-  reaches the initramfs root lookup and halts; the next QEMU boot consumes no
-  further one-shot entry and boots the saved known-good kernel. The boot
-  confirmation service clears the stale pending marker only when the running
-  release matches the recorded known-good release.
+- On RV64GC, it copies the kernel image produced by the signed APT update
+  into a temporary rollback-test release identity, stages that test release
+  through the normal package activation script, and changes only its one-shot
+  GRUB entry to request a deliberately nonexistent root UUID. The failed
+  candidate reaches the initramfs root lookup and halts; the next QEMU boot
+  consumes no further one-shot entry and boots the saved known-good kernel.
+  The boot confirmation service clears the stale pending marker only when the
+  running release matches the recorded known-good release. The temporary
+  release files are removed after the recovery checks, while the APT-installed
+  kernel package remains installed.
 - On x86-64 and AArch64, Secure Boot does not use mutable `grubenv`. The test
   simulates the operator selecting the signed fallback slot by putting the
   already signed fallback kernel/initramfs pair in the signed `current`
