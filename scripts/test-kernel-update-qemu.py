@@ -335,6 +335,7 @@ test "$(uname -r)" = "$old"
 test ! -e /var/lib/aura-kernel/pending
 test -s "/boot/vmlinuz-aura-$candidate"
 dpkg-query -W "aura-kernel-image-$candidate" >/dev/null
+test "$(dpkg-query -W -f='${Version}' aura-kernel)" = {shlex.quote(candidate_package_version)}
 if [ "{int(args.secure_boot)}" = 1 ]; then
   test "$(cat /usr/share/aura-kernel/current-version)" = "$candidate"
   cmp -s /boot/vmlinuz-aura-current "/boot/vmlinuz-aura-$old"
