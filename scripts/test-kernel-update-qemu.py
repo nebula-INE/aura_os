@@ -318,7 +318,7 @@ echo AURA_KERNEL_APT_CANDIDATE_FAILURE_INJECTED
                         # saved known-good slot after the one-shot candidate fails. Prove
                         # that the login prompt belongs to that known-good kernel.
                         failed_child.sendline(USERNAME)
-                        failed_child.expect(r"Password:\\s*", timeout=60)
+                        failed_child.expect(r"Password:\s*", timeout=60)
                         failed_child.sendline(PASSWORD)
                         failed_child.expect(r"[$#] ", timeout=90)
                         run_sudo_script(
