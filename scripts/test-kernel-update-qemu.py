@@ -232,10 +232,27 @@ echo AURA_KERNEL_APT_MANUAL_FALLBACK_SELECTED
                     # activation. Give only that entry an invalid root UUID;
                     # the saved GRUB default remains the known-good kernel.
                     failure_script = f"""set -eu
-candidate={shlex.quote(candidate_release)}
+source_candidate={shlex.quote(candidate_release)}
 old="$(cat /var/lib/aura-kernel/known-good)"
-test -n "$old" && test "$old" != "$candidate"
-test "$(cat /var/lib/aura-kernel/pending)" = "$candidate"
+test -n "$old" && test "$old" != "$source_candidate"
+test "$(cat /var/lib/aura-kernel/pending)" = "$source_candidate"
+# Reuse the real APT-installed kernel payload but stage it under a temporary
+# release identity. This follows the already-proven installed rollback path.
+candidate="$source_candidate-rollback-test"
+source_config="/usr/share/aura-kernel/$source_candidate.conf"
+test -s "$source_config"
+arch="$(sed -n 's/^AURA_KERNEL_ARCH=//p' "$source_config")"
+mode="$(sed -n 's/^AURA_INITRAMFS_MODE=//p' "$source_config")"
+modules="$(sed -n 's/^AURA_KERNEL_MODULES=//p' "$source_config")"
+test -n "$arch" && test -n "$mode" && test -n "$modules"
+cp "/boot/vmlinuz-aura-$source_candidate" "/boot/vmlinuz-aura-$candidate"
+if [ "$mode" = external ]; then
+  cp "/boot/aura-initramfs-$source_candidate.cpio.gz" "/boot/aura-initramfs-$candidate.cpio.gz"
+fi
+printf 'AURA_KERNEL_ARCH=%s\\nAURA_INITRAMFS_MODE=%s\\nAURA_KERNEL_MODULES=%s\\n' \\
+  "$arch" "$mode" "$modules" > "/usr/share/aura-kernel/$candidate.conf"
+printf '%s\\n' "$candidate" > /usr/share/aura-kernel/current-version
+/usr/lib/aura-kernel/activate-kernel
 root_uuid="$(findmnt -n -o UUID /)"
 bad_uuid=00000000-0000-4000-8000-000000000000
 test "$root_uuid" != "$bad_uuid"
@@ -244,6 +261,7 @@ grep -A 6 -F "menuentry 'Aura OS ($candidate)' --id 'aura-$candidate' {{" /boot/
 grub_state="$(grub-editenv /boot/grub/grubenv list)"
 printf '%s\\n' "$grub_state" | grep -Fx "saved_entry=aura-$old" >/dev/null
 printf '%s\\n' "$grub_state" | grep -Fx "next_entry=aura-$candidate" >/dev/null
+cmp -s "/boot/vmlinuz-aura-$candidate" "/boot/vmlinuz-aura-$source_candidate"
 echo AURA_KERNEL_APT_CANDIDATE_FAILURE_INJECTED
 """
                     marker = "AURA_KERNEL_APT_CANDIDATE_FAILURE_INJECTED"
@@ -314,11 +332,11 @@ candidate={shlex.quote(candidate_release)}
 old="$(cat /var/lib/aura-kernel/known-good)"
 test -n "$old" && test "$old" != "$candidate"
 test "$(uname -r)" = "$old"
-test "$(cat /usr/share/aura-kernel/current-version)" = "$candidate"
 test ! -e /var/lib/aura-kernel/pending
 test -s "/boot/vmlinuz-aura-$candidate"
 dpkg-query -W "aura-kernel-image-$candidate" >/dev/null
 if [ "{int(args.secure_boot)}" = 1 ]; then
+  test "$(cat /usr/share/aura-kernel/current-version)" = "$candidate"
   cmp -s /boot/vmlinuz-aura-current "/boot/vmlinuz-aura-$old"
   cmp -s /boot/vmlinuz-aura-current.sig "/boot/vmlinuz-aura-$old.sig"
   cmp -s /boot/aura-initramfs-current.cpio.gz "/boot/aura-initramfs-$old.cpio.gz"
@@ -326,12 +344,22 @@ if [ "{int(args.secure_boot)}" = 1 ]; then
   gpgv --keyring /usr/share/aura-kernel/secureboot/grub-trusted-key.gpg /boot/vmlinuz-aura-current.sig /boot/vmlinuz-aura-current >/dev/null
   gpgv --keyring /usr/share/aura-kernel/secureboot/grub-trusted-key.gpg /boot/aura-initramfs-current.cpio.gz.sig /boot/aura-initramfs-current.cpio.gz >/dev/null
 else
+  rollback_candidate="$candidate-rollback-test"
+  test "$(cat /usr/share/aura-kernel/current-version)" = "$rollback_candidate"
+  test -s "/boot/vmlinuz-aura-$rollback_candidate"
+  cmp -s "/boot/vmlinuz-aura-$rollback_candidate" "/boot/vmlinuz-aura-$candidate"
   grub_state="$(grub-editenv /boot/grub/grubenv list)"
   printf '%s\\n' "$grub_state" | grep -Fx "saved_entry=aura-$old" >/dev/null
   if printf '%s\\n' "$grub_state" | grep -q '^next_entry='; then
     echo "GRUB did not consume the failed one-shot candidate entry" >&2
     exit 1
   fi
+  rm -f "/boot/vmlinuz-aura-$rollback_candidate" \\
+    "/boot/aura-initramfs-$rollback_candidate.cpio.gz" \\
+    "/usr/share/aura-kernel/$rollback_candidate.conf"
+  printf '%s\\n' "$candidate" > /usr/share/aura-kernel/current-version
+  /usr/lib/aura-kernel/update-grub-menu
+  test "$(cat /usr/share/aura-kernel/current-version)" = "$candidate"
 fi
 echo "AURA_KERNEL_APT_ROLLBACK_CONFIRMED running=$(uname -r) known_good=$old candidate=$candidate"
 """
