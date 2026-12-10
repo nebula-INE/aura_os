@@ -300,11 +300,57 @@ echo AURA_KERNEL_APT_CANDIDATE_FAILURE_INJECTED
                     secure_boot=False,
                 )
                 try:
-                    failed_child.expect(
-                        "ERROR: no ext4 block device matched root=UUID after 10 seconds",
-                        timeout=180,
+                    failed_result = failed_child.expect(
+                        [
+                            "ERROR: no ext4 block device matched root=UUID after 10 seconds",
+                            "aura-os login:",
+                            "Kernel panic",
+                            pexpect.EOF,
+                        ],
+                        timeout=220,
                     )
-                    failed_child.close(force=True)
+                    if failed_result == 0:
+                        # The failed initramfs stopped at the expected root lookup error.
+                        # A fresh QEMU process below must then boot the saved known-good slot.
+                        failed_child.close(force=True)
+                    elif failed_result == 1:
+                        # Some firmware/GRUB configurations immediately continue to the
+                        # saved known-good slot after the one-shot candidate fails. Prove
+                        # that the login prompt belongs to that known-good kernel.
+                        failed_child.sendline(USERNAME)
+                        failed_child.expect(r"Password:\\s*", timeout=60)
+                        failed_child.sendline(PASSWORD)
+                        failed_child.expect(r"[$#] ", timeout=90)
+                        run_sudo_script(
+                            failed_child,
+                            """set -eu
+known_good="$(cat /var/lib/aura-kernel/known-good)"
+test -n "$known_good"
+test "$(uname -r)" = "$known_good"
+test ! -e /var/lib/aura-kernel/pending
+echo AURA_KERNEL_APT_AUTOMATIC_FALLBACK_CONFIRMED
+""",
+                            "AURA_KERNEL_APT_AUTOMATIC_FALLBACK_CONFIRMED",
+                            timeout=60,
+                        )
+                        failed_child.sendline(
+                            "sudo -S -p 'AURA_KERNEL_UPDATE_POWEROFF_PASSWORD:' poweroff --force --force"
+                        )
+                        failed_child.expect("AURA_KERNEL_UPDATE_POWEROFF_PASSWORD:", timeout=30)
+                        failed_child.sendline(PASSWORD)
+                        failed_child.expect(pexpect.EOF, timeout=120)
+                        failed_child.close()
+                        if failed_child.exitstatus not in (0, None):
+                            raise RuntimeError(
+                                f"{args.arch} QEMU did not power off after automatic rollback; "
+                                f"see {failed_log}"
+                            )
+                    else:
+                        raise RuntimeError(
+                            f"{args.arch} deliberately broken candidate did not fail "
+                            f"through the expected root-UUID path or recover to login "
+                            f"(result {failed_result}); see {failed_log}"
+                        )
                 except Exception:
                     if failed_child.logfile:
                         failed_child.logfile.flush()
@@ -335,7 +381,7 @@ test "$(uname -r)" = "$old"
 test ! -e /var/lib/aura-kernel/pending
 test -s "/boot/vmlinuz-aura-$candidate"
 dpkg-query -W "aura-kernel-image-$candidate" >/dev/null
-test "$(dpkg-query -W -f='${Version}' aura-kernel)" = {shlex.quote(candidate_package_version)}
+test "$(dpkg-query -W -f='${{Version}}' aura-kernel)" = {shlex.quote(candidate_package_version)}
 if [ "{int(args.secure_boot)}" = 1 ]; then
   test "$(cat /usr/share/aura-kernel/current-version)" = "$candidate"
   cmp -s /boot/vmlinuz-aura-current "/boot/vmlinuz-aura-$old"
