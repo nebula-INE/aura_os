@@ -92,7 +92,8 @@ Still gated:
   `gh-pages` branch.
 - The installed-guest QEMU workflow now stages a real signed APT update on
   a separate test disk and validates recovery on all three architectures.
-  RV64GC injects a bad root UUID into the one-shot candidate entry and checks
+  RV64GC stages a temporary rollback-test identity copied from the APT-built
+  kernel payload, injects a bad root UUID into that one-shot entry, and checks
   automatic boot of the saved known-good kernel. Secure-Boot x86-64/AArch64
   boots the signed fallback pair through the current alias and validates
   signature-checked promotion; interactive GRUB menu selection and a true
