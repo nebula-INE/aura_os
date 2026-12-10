@@ -327,8 +327,8 @@ if [ "{int(args.secure_boot)}" = 1 ]; then
   gpgv --keyring /usr/share/aura-kernel/secureboot/grub-trusted-key.gpg /boot/aura-initramfs-current.cpio.gz.sig /boot/aura-initramfs-current.cpio.gz >/dev/null
 else
   grub_state="$(grub-editenv /boot/grub/grubenv list)"
-  printf '%s\\\\n' "$grub_state" | grep -Fx "saved_entry=aura-$old" >/dev/null
-  if printf '%s\\\\n' "$grub_state" | grep -q '^next_entry='; then
+  printf '%s\\n' "$grub_state" | grep -Fx "saved_entry=aura-$old" >/dev/null
+  if printf '%s\\n' "$grub_state" | grep -q '^next_entry='; then
     echo "GRUB did not consume the failed one-shot candidate entry" >&2
     exit 1
   fi
