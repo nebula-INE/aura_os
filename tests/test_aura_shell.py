@@ -114,7 +114,8 @@ class AuraShellTests(unittest.TestCase):
         with (
             patch.object(aura_shell, "_run_optional") as run_optional,
             patch.object(
-                aura_shell, "_spawn_optional",
+                aura_shell.subprocess,
+                "Popen",
                 side_effect=[FileNotFoundError("wallpaper"), None, None],
             ) as spawn_optional,
         ):
