@@ -9,7 +9,7 @@
       <action name="Execute" command="foot" />
     </keybind>
     <keybind key="W-d">
-      <action name="Execute" command="aura-shell launcher" />
+      <action name="Execute" command="aura-launcher" />
     </keybind>
     <keybind key="W-S-p">
       <action name="Execute" command="aura-shell power" />
