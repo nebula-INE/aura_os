@@ -186,7 +186,7 @@ A custom kernel is out of initial scope. Reconsidering that decision would requi
 - [x] Add an opt-in desktop rootfs profile and build it for amd64, arm64, and riscv64; start labwc with wlroots' headless backend in CI.
 - [ ] Validate graphics, input, application, and session-recovery workflows on physical reference hardware for each architecture.
 - [ ] Establish consistent settings, accessibility, and a fully graphical login experience.
-- [x] Add the first Aura application launcher and keyboard-driven Settings app for wallpaper, display mode/scale/orientation, PipeWire volume, wired-network status, and session power actions. Display settings currently apply to the active session; broader system management remains follow-up work.
+- [x] Add the first Aura application launcher and keyboard-driven Settings app for wallpaper, display mode/scale/orientation, PipeWire volume, wired-network status, and session power actions; persist and restore per-user, per-output display mode/scale/orientation with validated atomic profiles and safe fallback for damaged or unavailable settings.
 - [x] Add the desktop Wi-Fi setup entry backed by iwd/iwctl, with DHCP/IP configuration kept in systemd-networkd and DNS in systemd-resolved. Wi-Fi credentials are entered in the iwctl prompt; graphical password entry and physical-hardware validation remain follow-up work.
 - [ ] Validate launcher/settings workflows and display persistence on physical reference hardware for each architecture.
 - [ ] Define and measure startup, memory, graphics, and responsiveness budgets against Linux Mint.

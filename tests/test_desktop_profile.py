@@ -67,6 +67,10 @@ class DesktopProfileTests(unittest.TestCase):
                              "/usr/lib/systemd/system/iwd.service")
             self.assertTrue((root / "usr/share/wayland-sessions/aura.desktop").is_file())
             self.assertTrue((root / "usr/lib/aura/desktop/session").stat().st_mode & 0o111)
+            display_helper = root / "usr/lib/aura/desktop/aura-display"
+            self.assertTrue(display_helper.is_file())
+            self.assertTrue(display_helper.stat().st_mode & 0o111)
+            compile(display_helper.read_text(encoding="utf-8"), str(display_helper), "exec")
             self.assertTrue((root / "etc/xdg/labwc/autostart").stat().st_mode & 0o111)
 
             for relative in (
@@ -94,6 +98,9 @@ class DesktopProfileTests(unittest.TestCase):
             settings_script = (ROOT / "system/desktop/bin/aura-settings").read_text(encoding="utf-8")
             self.assertIn("Manage Wi-Fi", settings_script)
             self.assertIn("iwctl", settings_script)
+            self.assertIn('save_display_profile "$output"', settings_script)
+            autostart_script = (ROOT / "system/desktop/defaults/labwc/autostart").read_text(encoding="utf-8")
+            self.assertIn("aura-display restore --wait 5", autostart_script)
             subprocess.run(["sh", "-n", str(ROOT / "system/desktop/bin/aura-settings")], check=True)
 
             rc_root = ET.parse(root / "etc/xdg/labwc/rc.xml").getroot()
