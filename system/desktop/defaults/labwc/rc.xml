@@ -15,7 +15,7 @@
       <action name="Execute" command="aura-shell power" />
     </keybind>
     <keybind key="W-F10">
-      <action name="Execute" command="aura-shell settings" />
+      <action name="Execute" command="aura-settings" />
     </keybind>
     <keybind key="W-e">
       <action name="Execute" command="pcmanfm-qt" />

@@ -121,7 +121,7 @@ class DesktopProfileTests(unittest.TestCase):
             self.assertIn("W-d", keybinds)
             self.assertIn("W-S-p", keybinds)
             self.assertIn("W-F10", keybinds)
-            self.assertIn('command="aura-shell settings"', (root / "etc/xdg/labwc/rc.xml").read_text(encoding="utf-8"))
+            self.assertIn('command="aura-settings"', (root / "etc/xdg/labwc/rc.xml").read_text(encoding="utf-8"))
             self.assertNotIn("W-Shift-q", keybinds)
             waybar = json.loads((root / "etc/xdg/waybar/config").read_text())
             self.assertIn("clock", waybar["modules-center"])
