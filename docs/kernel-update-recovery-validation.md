@@ -1,6 +1,6 @@
 # Kernel update and recovery validation
 
-- **Status:** CI covers the three-architecture installed-guest signed APT update plus architecture-specific fallback recovery. Results remain pending until the workflow completes; interactive Secure Boot menu-selection validation remains open.
+- **Status:** The three-architecture installed-guest signed APT update and architecture-specific recovery harness are implemented. Secure Boot recovery now boots a deliberately unbootable signed candidate, resets QEMU, and selects the signed fallback through the real GRUB menu; the new Actions result is pending.
 - **Scope:** APT/dpkg kernel updates, known-good retention, candidate confirmation, and recovery across x86-64, AArch64, and RV64GC.
 - **Date:** 2026-12-04
 
@@ -62,17 +62,24 @@ architecture-specific recovery contract:
   running release matches the recorded known-good release. The temporary
   release files are removed after the recovery checks, while the APT-installed
   kernel package remains installed.
-- On x86-64 and AArch64, Secure Boot does not use mutable `grubenv`. The test
-  simulates the operator selecting the signed fallback slot by putting the
-  already signed fallback kernel/initramfs pair in the signed `current`
-  aliases, then boots with the enrolled QEMU Secure Boot identity. The running
-  known-good kernel is verified by `confirm-boot`, promoted to the current
-  aliases, and the failed candidate's pending marker is cleared.
+- On x86-64 and AArch64, Secure Boot does not use mutable `grubenv`. The
+  harness retains the APT-installed candidate in the signed `current` aliases
+  and retains the previously confirmed kernel/initramfs in the signed
+  `fallback` aliases. It creates a temporary external GRUB menu signed by the
+  same ephemeral CI OpenPGP identity: the current entry has a deliberately
+  nonexistent root UUID, while the fallback entry is unchanged. The candidate
+  and initramfs remain validly signed, so GRUB authenticates and loads them;
+  the initramfs then proves that the candidate cannot complete root discovery.
+  QEMU is reset and the test sends actual Down, Down, Enter key events through
+  the QEMU monitor to select the fallback menu entry. The fallback reaches the
+  login prompt, `confirm-boot` promotes its signed files to the current aliases,
+  and the pending candidate marker is cleared. The test also compares the
+  `grubenv` hash before and after recovery (or verifies it remained absent).
 
-The Secure Boot scenario validates signed fallback boot and promotion after a
-simulated fallback selection. It does not yet automate keyboard navigation of
-the firmware/GRUB menu or prove that a real candidate kernel hangs/reboots
-under firmware Secure Boot. Those remain separate validation gates.
+This exercises the installed GRUB menu and signed fallback under firmware-
+enforced QEMU Secure Boot on x86-64 and AArch64. It remains emulator evidence:
+it does not establish physical firmware compatibility, physical owner-key
+enrollment, or an automatic watchdog for a kernel hard-hang.
 
 ### Package lifecycle and non-Secure-Boot recovery
 
@@ -95,9 +102,9 @@ The unit tests use a controllable `gpgv` stub to inject verification failures. C
 
 1. Confirm the new installed-guest APT update workflow passes on x86-64, AArch64, and RV64GC; retain the workflow logs and run ID as evidence.
 2. Keep the QEMU failure-injection run green on all three architectures and retain its serial logs; distinguish the RV64GC automatic one-shot fallback from the x86-64/AArch64 signed fallback selection simulation.
-3. Automate actual GRUB menu navigation under Secure Boot on x86-64 and AArch64, and verify that a candidate which cannot complete boot can be recovered through the signed fallback entry without mutable `grubenv`.
+3. Collect and retain a green Actions run for the automated Secure Boot GRUB menu failure/recovery test on x86-64 and AArch64; QEMU evidence must not be presented as physical-device validation.
 4. Keep production publication disabled until the production APT signing key, independently published fingerprint, repository hosting, key rotation/revocation procedure, and recovery process are established.
-5. Keep physical-device and firmware-owner-key enrollment claims separate from QEMU evidence. No Secure Boot support claim is made for RV64GC.
+5. Keep physical-device and firmware-owner-key enrollment claims separate from QEMU evidence. No installed Secure Boot support claim is made for RV64GC.
 
 ## Commands
 
