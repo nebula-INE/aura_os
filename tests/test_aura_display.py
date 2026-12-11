@@ -8,8 +8,12 @@ import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
+import sys
 
-import aura_display
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "scripts"))
+
+import aura_display  # noqa: E402
 
 
 WLR_OUTPUTS = """\
