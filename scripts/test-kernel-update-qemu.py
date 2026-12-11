@@ -142,7 +142,7 @@ def main() -> int:
         action="store_true",
         help=(
             "after a signed APT upgrade, force the non-Secure-Boot one-shot candidate "
-            "to fail or simulate selecting the signed Secure Boot fallback"
+            "to fail or exercise real Secure Boot GRUB fallback selection"
         ),
     )
     args = parser.parse_args()
@@ -263,6 +263,10 @@ test -s /boot/vmlinuz-aura-fallback
 test -s /boot/vmlinuz-aura-fallback.sig
 test -s /boot/aura-initramfs-fallback.cpio.gz
 test -s /boot/aura-initramfs-fallback.cpio.gz.sig
+gpgv --keyring /usr/share/aura-kernel/secureboot/grub-trusted-key.gpg /boot/vmlinuz-aura-current.sig /boot/vmlinuz-aura-current >/dev/null
+gpgv --keyring /usr/share/aura-kernel/secureboot/grub-trusted-key.gpg /boot/aura-initramfs-current.cpio.gz.sig /boot/aura-initramfs-current.cpio.gz >/dev/null
+gpgv --keyring /usr/share/aura-kernel/secureboot/grub-trusted-key.gpg /boot/vmlinuz-aura-fallback.sig /boot/vmlinuz-aura-fallback >/dev/null
+gpgv --keyring /usr/share/aura-kernel/secureboot/grub-trusted-key.gpg /boot/aura-initramfs-fallback.cpio.gz.sig /boot/aura-initramfs-fallback.cpio.gz >/dev/null
 printf '%s' {shlex.quote(menu_payload)} | base64 --decode > /boot/grub/aura-grub.cfg.new
 printf '%s' {shlex.quote(signature_payload)} | base64 --decode > /boot/grub/aura-grub.cfg.sig.new
 gpgv --keyring /usr/share/aura-kernel/secureboot/grub-trusted-key.gpg /boot/grub/aura-grub.cfg.sig.new /boot/grub/aura-grub.cfg.new >/dev/null
@@ -345,7 +349,7 @@ echo AURA_KERNEL_APT_CANDIDATE_FAILURE_INJECTED
                 # GRUB menu and prove its root lookup fails. After a reset, inject
                 # Down, Down, Enter to choose the signed fallback menu entry.
                 failure_log = log_dir / f"aura-{args.arch}-secureboot-grub-menu-recovery.log"
-                monitor_socket = log_dir / f"aura-{args.arch}-secureboot-grub-menu-recovery.monitor"
+                monitor_socket = Path(os.environ.get("RUNNER_TEMP", "/tmp")) / f"aura-{args.arch}-{os.getpid()}.monitor"
                 monitor_socket.unlink(missing_ok=True)
                 failed_child = spawn_qemu(
                     args.arch,
