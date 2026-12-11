@@ -157,6 +157,22 @@ def _validate_desktop_profile(root: Path, installed: set[str]) -> None:
             raise ValueError(f"desktop profile is missing executable /{relative}")
         if program.read_text(encoding="utf-8").splitlines()[:1] != ["#!/bin/sh"]:
             raise ValueError(f"/{relative} must use the portable /bin/sh interpreter")
+    aura_shell = root / "usr/bin/aura-shell"
+    if not aura_shell.is_file() or not os.access(aura_shell, os.X_OK):
+        raise ValueError("desktop profile is missing executable /usr/bin/aura-shell")
+    aura_shell_text = aura_shell.read_text(encoding="utf-8")
+    if aura_shell_text.splitlines()[:1] != ["#!/usr/bin/env python3"]:
+        raise ValueError("Aura Shell must use the Python 3 environment interpreter")
+    for setting in (
+        "def start_session",
+        "def open_launcher",
+        "def power_menu",
+        '("/usr/lib/aura/desktop/aura-wallpaper",)',
+        '("waybar",)',
+        '("lxqt-policykit-agent",)',
+    ):
+        if setting not in aura_shell_text:
+            raise ValueError(f"Aura Shell session controller is missing {setting}")
     settings_entry = root / "usr/share/applications/aura-settings.desktop"
     if not settings_entry.is_file():
         raise ValueError("desktop profile is missing the Aura Settings application entry")
@@ -164,6 +180,13 @@ def _validate_desktop_profile(root: Path, installed: set[str]) -> None:
     for setting in ("Name=Aura Settings", "Exec=aura-settings", "Terminal=false"):
         if setting not in settings_text:
             raise ValueError(f"Aura Settings entry is missing {setting}")
+    power_entry = root / "usr/share/applications/aura-power.desktop"
+    if not power_entry.is_file():
+        raise ValueError("desktop profile is missing the Aura Power application entry")
+    power_text = power_entry.read_text(encoding="utf-8")
+    for setting in ("Name=Aura Power", "Exec=aura-shell power", "Terminal=false"):
+        if setting not in power_text:
+            raise ValueError(f"Aura Power entry is missing {setting}")
     launcher_keys = root / "etc/xdg/labwc/rc.xml"
     launcher_text = launcher_keys.read_text(encoding="utf-8")
     for setting in ('command="aura-launcher"', 'command="aura-settings"'):
@@ -198,9 +221,8 @@ def _validate_desktop_profile(root: Path, installed: set[str]) -> None:
     if not os.access(autostart, os.X_OK):
         raise ValueError("labwc autostart file must be executable")
     autostart_text = autostart.read_text(encoding="utf-8")
-    for command in ("aura-wallpaper", "waybar", "lxqt-policykit-agent"):
-        if command not in autostart_text:
-            raise ValueError(f"labwc autostart is missing {command}")
+    if "aura-shell start" not in autostart_text:
+        raise ValueError("labwc autostart is missing the Aura Shell session controller")
     default_target = root / "etc/systemd/system/default.target"
     if not default_target.is_symlink() or os.readlink(default_target) != (
         "/usr/lib/systemd/system/graphical.target"

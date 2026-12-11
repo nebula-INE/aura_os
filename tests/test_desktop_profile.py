@@ -70,7 +70,14 @@ class DesktopProfileTests(unittest.TestCase):
             shell = root / "usr/bin/aura-shell"
             self.assertTrue(shell.is_file())
             self.assertTrue(shell.stat().st_mode & 0o111)
-            compile(shell.read_text(encoding="utf-8"), str(shell), "exec")
+            shell_text = shell.read_text(encoding="utf-8")
+            compile(shell_text, str(shell), "exec")
+            for component in (
+                '("/usr/lib/aura/desktop/aura-wallpaper",)',
+                '("waybar",)',
+                '("lxqt-policykit-agent",)',
+            ):
+                self.assertIn(component, shell_text)
             power_entry = root / "usr/share/applications/aura-power.desktop"
             self.assertTrue(power_entry.is_file())
             self.assertIn("Exec=aura-shell power", power_entry.read_text(encoding="utf-8"))
