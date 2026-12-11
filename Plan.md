@@ -187,6 +187,7 @@ A custom kernel is out of initial scope. Reconsidering that decision would requi
 - [ ] Validate graphics, input, application, and session-recovery workflows on physical reference hardware for each architecture.
 - [ ] Establish consistent settings, accessibility, and a fully graphical login experience.
 - [x] Add the first Aura application launcher and keyboard-driven Settings app for wallpaper, display mode/scale/orientation, PipeWire volume, wired-network status, and session power actions; persist and restore per-user, per-output display mode/scale/orientation with validated atomic profiles and safe fallback for damaged or unavailable settings.
+- [x] Add the initial Aura Shell controller for session startup, unified application search, Aura Settings entry, and a confirmed power menu while retaining labwc, Waybar, and Wofi underneath (ADR 0024); physical graphics/input/session validation remains open.
 - [x] Add the desktop Wi-Fi setup entry backed by iwd/iwctl, with DHCP/IP configuration kept in systemd-networkd and DNS in systemd-resolved. Wi-Fi credentials are entered in the iwctl prompt; graphical password entry and physical-hardware validation remain follow-up work.
 - [ ] Validate launcher/settings workflows and display persistence on physical reference hardware for each architecture.
 - [ ] Define and measure startup, memory, graphics, and responsiveness budgets against Linux Mint.
@@ -412,7 +413,7 @@ Adjust this structure to the selected kernel and build system. Do not create emp
 9. [x] Build architecture-native versioned kernel image/meta packages and install them through dpkg from the signed installer ISO (ADR 0016).
 10. [x] Generate per-version GRUB normal/Recovery entries, stage candidate kernels for one boot, retain known-good images, and confirm the first successful boot.
 11. Publish a separately signed APT repository and validate package updates plus failed-candidate fallback in QEMU; add watchdog-based recovery only if required by measured hardware behavior.
-12. [x] Establish the optional three-architecture labwc/Wayland desktop profile and headless compositor smoke test (ADR 0018); next validate real graphics hardware and develop Aura's own shell.
+12. [x] Establish the optional three-architecture labwc/Wayland desktop profile and headless compositor smoke test (ADR 0018). [x] Implement the first Aura Shell integration layer (ADR 0024). Next validate the shell and real graphics/input hardware on physical reference devices before considering a custom UI or compositor.
 
 ## 12. Open design decisions
 

@@ -9,10 +9,13 @@
       <action name="Execute" command="foot" />
     </keybind>
     <keybind key="W-d">
-      <action name="Execute" command="aura-launcher" />
+      <action name="Execute" command="aura-shell launcher" />
+    </keybind>
+    <keybind key="W-S-p">
+      <action name="Execute" command="aura-shell power" />
     </keybind>
     <keybind key="W-F10">
-      <action name="Execute" command="aura-settings" />
+      <action name="Execute" command="aura-shell settings" />
     </keybind>
     <keybind key="W-e">
       <action name="Execute" command="pcmanfm-qt" />

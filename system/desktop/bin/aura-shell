@@ -1,0 +1,155 @@
+#!/usr/bin/env python3
+"""Aura Shell session controller and user-facing desktop actions.
+
+This is an integration layer for the existing labwc/Waybar/Wofi stack. It is
+intentionally not a compositor or window manager, and it requires no root
+privileges or additional Python packages.
+"""
+from __future__ import annotations
+
+import argparse
+import os
+import shutil
+import subprocess
+import sys
+from collections.abc import Sequence
+
+POWER_ACTIONS: dict[str, tuple[str, ...]] = {
+    "Lock screen": ("swaylock",),
+    "Suspend": ("systemctl", "suspend"),
+    "Restart": ("systemctl", "reboot"),
+    "Shut down": ("systemctl", "poweroff"),
+}
+STARTUP_PROGRAMS: tuple[tuple[str, ...], ...] = (
+    ("/usr/lib/aura/desktop/aura-wallpaper",),
+    ("waybar",),
+    ("lxqt-policykit-agent",),
+)
+AUDIO_UNITS = ("pipewire.socket", "pipewire-pulse.socket", "wireplumber.service")
+
+
+def _warn(message: str) -> None:
+    print(f"Aura Shell: {message}", file=sys.stderr)
+
+
+def _run_optional(command: Sequence[str]) -> None:
+    """Run a non-critical setup command without blocking session availability."""
+    try:
+        subprocess.run(
+            list(command), check=False, stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=10,
+        )
+    except (OSError, subprocess.SubprocessError) as exc:
+        _warn(f"could not run {' '.join(command)}: {exc}")
+
+
+def _spawn_optional(command: Sequence[str]) -> None:
+    """Start a long-lived desktop component without tying it to this process."""
+    try:
+        subprocess.Popen(
+            list(command), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL, start_new_session=True, close_fds=True,
+        )
+    except OSError as exc:
+        _warn(f"could not start {' '.join(command)}: {exc}")
+
+
+def start_session() -> int:
+    """Initialize the existing desktop session; tolerate optional service failures."""
+    activation_environment = (
+        "WAYLAND_DISPLAY", "XDG_CURRENT_DESKTOP",
+        "XDG_SESSION_TYPE", "XDG_SESSION_DESKTOP",
+    )
+    _run_optional((
+        "dbus-update-activation-environment", "--systemd", *activation_environment,
+    ))
+    # labwc autostart is called after the compositor has created its outputs.
+    _run_optional((
+        "/usr/lib/aura/desktop/aura-display", "restore", "--wait", "5",
+    ))
+    for command in STARTUP_PROGRAMS:
+        _spawn_optional(command)
+    _run_optional(("systemctl", "--user", "start", *AUDIO_UNITS))
+    return 0
+
+
+def open_launcher(extra_args: Sequence[str] = ()) -> int:
+    """Open the fuzzy XDG application search using Wofi."""
+    wofi = shutil.which("wofi")
+    if not wofi:
+        raise RuntimeError("Wofi is not installed; the Aura desktop profile is incomplete.")
+    os.execv(wofi, [
+        wofi, "--show", "drun", "--prompt", "Search Aura",
+        "--insensitive", "--matching", "fuzzy", *extra_args,
+    ])
+    return 0
+
+
+def open_settings(extra_args: Sequence[str] = ()) -> int:
+    """Replace this process with the unprivileged Aura Settings application."""
+    settings = shutil.which("aura-settings")
+    if not settings:
+        raise RuntimeError("Aura Settings is not installed in this desktop profile.")
+    os.execv(settings, [settings, *extra_args])
+    return 0
+
+
+def choose(options: Sequence[str], prompt: str) -> str | None:
+    """Display a closed set of choices; never interpret menu text as a command."""
+    wofi = shutil.which("wofi")
+    if not wofi:
+        raise RuntimeError("Wofi is not installed; Aura menus are unavailable.")
+    result = subprocess.run(
+        [wofi, "--dmenu", "--prompt", prompt, "--insensitive", "--matching", "fuzzy"],
+        input="\n".join(options) + "\n", capture_output=True, text=True, check=False,
+    )
+    if result.returncode != 0:
+        return None
+    selected = result.stdout.strip()
+    return selected if selected in options else None
+
+
+def power_menu() -> int:
+    """Show power actions and require explicit confirmation for disruptive ones."""
+    selected = choose(tuple(POWER_ACTIONS), "Aura Power")
+    if selected is None:
+        return 0
+    command = POWER_ACTIONS[selected]
+    if selected != "Lock screen":
+        confirmation = f"Confirm {selected.lower()}"
+        if choose(("Cancel", confirmation), f"{selected}?") != confirmation:
+            return 0
+    try:
+        return subprocess.run(command, check=False).returncode
+    except OSError as exc:
+        _warn(f"could not execute {command[0]}: {exc}")
+        return 127
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(description=__doc__)
+    commands = parser.add_subparsers(dest="command", required=True)
+    start_parser = commands.add_parser("start", help="initialize this labwc desktop session")
+    start_parser.set_defaults(handler=lambda _args: start_session())
+    launcher_parser = commands.add_parser("launcher", help="open the Aura application search")
+    launcher_parser.add_argument("arguments", nargs=argparse.REMAINDER)
+    launcher_parser.set_defaults(handler=lambda args: open_launcher(args.arguments))
+    settings_parser = commands.add_parser("settings", help="open Aura Settings")
+    settings_parser.add_argument("arguments", nargs=argparse.REMAINDER)
+    settings_parser.set_defaults(handler=lambda args: open_settings(args.arguments))
+    power_parser = commands.add_parser("power", help="open the Aura power menu")
+    power_parser.set_defaults(handler=lambda _args: power_menu())
+    return parser
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    args = build_parser().parse_args(argv)
+    try:
+        return int(args.handler(args))
+    except (OSError, RuntimeError) as exc:
+        _warn(str(exc))
+        return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

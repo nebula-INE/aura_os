@@ -35,6 +35,38 @@ The desktop build installs the Wayland session, enables greetd for
 `graphical.target`, and selects `graphical.target` as its default target.
 It does not change the base image or existing serial-only QEMU workflows.
 
+## Aura Shell foundation
+
+The first Aura Shell milestone is a small, architecture-neutral session and
+interaction controller layered on the existing labwc desktop. It deliberately
+does not replace the compositor or fork Waybar/Wofi. This keeps the first
+implementation lightweight and avoids adding a large GUI toolkit or a second
+window-management stack.
+
+- `aura-shell start` publishes the Wayland session environment to D-Bus,
+  restores saved per-user display profiles, starts the wallpaper, Waybar and
+  PolicyKit agent, and activates the PipeWire user sockets.
+- `aura-shell launcher` opens the fuzzy XDG application search. It is used by
+  Super+D and the Aura panel button.
+- `aura-shell settings` opens Aura Settings.
+- `aura-shell power` exposes Lock, Suspend, Restart and Shut down. Restart,
+  suspend and shutdown require a second explicit confirmation; cancelling
+  never runs a system action.
+- The Aura panel button opens search on left-click and the power menu on
+  right-click. Super+Shift+P opens the same power menu.
+- The old `aura-launcher` command remains as a compatibility wrapper.
+
+The controller uses only the Python standard library and existing desktop
+commands. It runs as the logged-in user, does not call sudo, does not execute
+menu text as a shell command, and treats optional startup agents as best-effort
+so a missing panel or audio service cannot abort login. The application menu
+contains an **Aura Power** entry for keyboard/mouse users.
+
+This is an initial shell integration layer, not a custom compositor or a
+claim of physical hardware support. GPU acceleration, monitor/input behavior,
+session recovery, accessibility review, and resource measurements still need
+real-device validation.
+
 ## Initial shortcuts
 
 - `Super+D`: application launcher

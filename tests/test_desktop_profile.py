@@ -67,6 +67,13 @@ class DesktopProfileTests(unittest.TestCase):
                              "/usr/lib/systemd/system/iwd.service")
             self.assertTrue((root / "usr/share/wayland-sessions/aura.desktop").is_file())
             self.assertTrue((root / "usr/lib/aura/desktop/session").stat().st_mode & 0o111)
+            shell = root / "usr/bin/aura-shell"
+            self.assertTrue(shell.is_file())
+            self.assertTrue(shell.stat().st_mode & 0o111)
+            compile(shell.read_text(encoding="utf-8"), str(shell), "exec")
+            power_entry = root / "usr/share/applications/aura-power.desktop"
+            self.assertTrue(power_entry.is_file())
+            self.assertIn("Exec=aura-shell power", power_entry.read_text(encoding="utf-8"))
             display_helper = root / "usr/lib/aura/desktop/aura-display"
             self.assertTrue(display_helper.is_file())
             self.assertTrue(display_helper.stat().st_mode & 0o111)
@@ -100,8 +107,10 @@ class DesktopProfileTests(unittest.TestCase):
             self.assertIn("iwctl", settings_script)
             self.assertIn('save_display_profile "$output"', settings_script)
             autostart_script = (ROOT / "system/desktop/defaults/labwc/autostart").read_text(encoding="utf-8")
-            self.assertIn("aura-display restore --wait 5", autostart_script)
+            self.assertIn("aura-shell start", autostart_script)
+            self.assertNotIn("waybar >/dev/null", autostart_script)
             subprocess.run(["sh", "-n", str(ROOT / "system/desktop/bin/aura-settings")], check=True)
+            subprocess.run(["sh", "-n", str(ROOT / "system/desktop/bin/aura-launcher")], check=True)
 
             rc_root = ET.parse(root / "etc/xdg/labwc/rc.xml").getroot()
             keybinds = {
@@ -110,11 +119,15 @@ class DesktopProfileTests(unittest.TestCase):
             }
             self.assertIn("W-S-q", keybinds)
             self.assertIn("W-d", keybinds)
+            self.assertIn("W-S-p", keybinds)
             self.assertIn("W-F10", keybinds)
+            self.assertIn('command="aura-shell settings"', (root / "etc/xdg/labwc/rc.xml").read_text(encoding="utf-8"))
             self.assertNotIn("W-Shift-q", keybinds)
             waybar = json.loads((root / "etc/xdg/waybar/config").read_text())
             self.assertIn("clock", waybar["modules-center"])
             self.assertIn("network", waybar["modules-right"])
+            self.assertEqual(waybar["custom/aura"]["on-click"], "aura-shell launcher")
+            self.assertEqual(waybar["custom/aura"]["on-click-right"], "aura-shell power")
             greetd = (root / "etc/greetd/config.toml").read_text()
             self.assertIn("tuigreet", greetd)
             self.assertIn("/usr/lib/aura/desktop/session", greetd)

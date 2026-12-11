@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Aura Power
+Comment=Lock, suspend, restart, or shut down Aura OS
+Exec=aura-shell power
+Icon=system-shutdown
+Terminal=false
+Categories=System;Utility;
+Keywords=power;lock;suspend;restart;shutdown;
