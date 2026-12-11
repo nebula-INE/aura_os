@@ -40,23 +40,28 @@ class QemuMonitor:
 
     def __init__(self, socket_path: Path, *, timeout: int = 60) -> None:
         self.socket_path = socket_path
-        self.connection = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-        self.connection.settimeout(10)
+        self.connection: socket.socket | None = None
         deadline = time.monotonic() + timeout
         while True:
+            connection = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            connection.settimeout(10)
             try:
-                self.connection.connect(str(socket_path))
-                break
+                connection.connect(str(socket_path))
             except OSError:
+                connection.close()
                 if time.monotonic() >= deadline:
-                    self.connection.close()
                     raise RuntimeError(
                         f"could not connect to QEMU monitor socket: {socket_path}"
                     )
                 time.sleep(0.25)
+            else:
+                self.connection = connection
+                break
         self._read_prompt()
 
     def _read_prompt(self) -> bytes:
+        if self.connection is None:
+            raise RuntimeError("QEMU monitor is not connected")
         response = bytearray()
         while b"(qemu)" not in response:
             chunk = self.connection.recv(4096)
@@ -66,6 +71,8 @@ class QemuMonitor:
         return bytes(response)
 
     def command(self, command: str) -> bytes:
+        if self.connection is None:
+            raise RuntimeError("QEMU monitor is not connected")
         self.connection.sendall(command.encode("ascii") + b"\n")
         response = self._read_prompt()
         if b"unknown command" in response.lower():
@@ -73,7 +80,9 @@ class QemuMonitor:
         return response
 
     def close(self) -> None:
-        self.connection.close()
+        if self.connection is not None:
+            self.connection.close()
+            self.connection = None
         try:
             self.socket_path.unlink()
         except FileNotFoundError:
