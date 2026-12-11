@@ -81,6 +81,8 @@ on:
       - "scripts/build-kernel-package.sh"
       - "scripts/build-kernel-update-test-repository.sh"
       - "scripts/test-kernel-update-qemu.py"
+      - "scripts/kernel_update_secureboot.py"
+      - "tests/test_kernel_update_secureboot.py"
       - "tests/test_kernel_update_repository.py"
       - "docs/kernel-update-recovery-validation.md"
       - "scripts/build-kernel-apt-repository.sh"
