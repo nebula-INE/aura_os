@@ -1,16 +1,6 @@
 #!/bin/sh
 set -eu
 
-dbus-update-activation-environment --systemd \
-  WAYLAND_DISPLAY XDG_CURRENT_DESKTOP XDG_SESSION_TYPE XDG_SESSION_DESKTOP \
-  >/dev/null 2>&1 || true
-
-# Restore per-user display profiles after labwc has created its Wayland outputs.
-/usr/lib/aura/desktop/aura-display restore --wait 5 >/dev/null 2>&1 || true
-
-/usr/lib/aura/desktop/aura-wallpaper >/dev/null 2>&1 &
-waybar >/dev/null 2>&1 &
-lxqt-policykit-agent >/dev/null 2>&1 &
-
-systemctl --user start pipewire.socket pipewire-pulse.socket wireplumber.service \
-  >/dev/null 2>&1 || true
+# labwc runs this after creating the Wayland outputs and user session.
+# Aura Shell restores display settings and starts the panel/session agents.
+aura-shell start >/dev/null 2>&1 || true

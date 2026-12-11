@@ -21,6 +21,8 @@ DESKTOP_PACKAGES = {
 
 FILE_MAP = {
     "bin/aura-launcher": "/usr/bin/aura-launcher",
+    "bin/aura-shell": "/usr/bin/aura-shell",
+    "defaults/applications/aura-power.desktop": "/usr/share/applications/aura-power.desktop",
     "bin/aura-settings": "/usr/bin/aura-settings",
     "bin/aura-wallpaper": "/usr/lib/aura/desktop/aura-wallpaper",
     "defaults/applications/aura-settings.desktop": "/usr/share/applications/aura-settings.desktop",
@@ -40,7 +42,7 @@ FILE_MAP = {
     "defaults/xdg-user-dirs.defaults": "/etc/xdg/user-dirs.defaults",
 }
 EXECUTABLE_DESTINATIONS = {
-    "/usr/bin/aura-launcher", "/usr/bin/aura-settings",
+    "/usr/bin/aura-launcher", "/usr/bin/aura-shell", "/usr/bin/aura-settings",
     "/usr/lib/aura/desktop/aura-wallpaper",
     "/usr/lib/aura/desktop/aura-display",
     "/etc/xdg/labwc/autostart", "/usr/lib/aura/desktop/session",

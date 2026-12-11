@@ -12,7 +12,9 @@
   "custom/aura": {
     "format": "Aura",
     "tooltip": false,
-    "on-click": "aura-launcher"
+    "on-click": "aura-shell launcher",
+    "on-click-right": "aura-shell power",
+    "tooltip": "Aura Shell · left: search, right: power"
   },
   "clock": {
     "format": "{:%Y-%m-%d  %H:%M}",
