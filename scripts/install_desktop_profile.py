@@ -42,6 +42,7 @@ FILE_MAP = {
 EXECUTABLE_DESTINATIONS = {
     "/usr/bin/aura-launcher", "/usr/bin/aura-settings",
     "/usr/lib/aura/desktop/aura-wallpaper",
+    "/usr/lib/aura/desktop/aura-display",
     "/etc/xdg/labwc/autostart", "/usr/lib/aura/desktop/session",
 }
 
@@ -119,6 +120,7 @@ def install_desktop_profile(
     sources = {source_directory / name: destination
                for name, destination in FILE_MAP.items()}
     sources[source_directory / "session"] = "/usr/lib/aura/desktop/session"
+    sources[repository / "scripts/aura_display.py"] = "/usr/lib/aura/desktop/aura-display"
     for source in sources:
         if not source.is_file():
             raise ValueError(f"desktop profile source is missing: {source}")

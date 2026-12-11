@@ -70,8 +70,13 @@ claims or enabling this profile by default.
 - Appearance offers built-in solid-color backgrounds and saves the selection
   in `~/.config/aura/desktop.conf`.
 - Display offers connected-output selection, the modes exposed by the active
-  compositor, output scaling, and orientation. Changes apply immediately to
-  the current session; saved per-monitor profiles are a follow-up.
+  compositor, output scaling, and orientation. Successful changes are saved
+  per user and per output in ~/.config/aura/displays.json and restored during
+  the next Wayland session. Output names, modes, scale values, and transforms
+  are validated; disconnected displays and modes no longer exposed by the
+  compositor are skipped safely. The settings file is written atomically
+  with owner-only permissions. A damaged or unsupported profile is ignored
+  so it cannot prevent login; a new valid change replaces it.
 - Sound provides default-output volume and mute controls through PipeWire.
 - Network provides an interactive Wi-Fi setup entry backed by iwd/iwctl, plus
   Wi-Fi device, wired-interface, and DNS status. `iwctl` scans and connects to
@@ -93,3 +98,18 @@ device-specific firmware. A Wi-Fi device still needs a supported upstream
 Linux driver and any firmware required by that hardware; this must be checked
 on physical reference devices. QEMU's headless desktop tests do not validate
 radio, antenna, regulatory-domain, or real access-point behavior.
+
+### Per-user display profile
+
+`/usr/lib/aura/desktop/aura-display` is the small standard-library helper used
+by Aura Settings and the labwc autostart hook. The versioned JSON profile stores
+only the selected mode, scale, and transform for each connected output. It
+does not store commands, device paths, or arbitrary compositor arguments.
+Profiles are applied only to outputs currently reported by `wlr-randr`, and a
+saved mode is used only when it is still listed by the compositor. If no
+profile exists, the output has been renamed, or the file is invalid, labwc
+continues with its normal output defaults.
+
+The profile is user-scoped. Multi-user sessions therefore do not overwrite one
+another's display preferences. The helper has no root requirement and does not
+edit system-wide monitor configuration.

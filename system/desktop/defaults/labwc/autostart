@@ -5,6 +5,9 @@ dbus-update-activation-environment --systemd \
   WAYLAND_DISPLAY XDG_CURRENT_DESKTOP XDG_SESSION_TYPE XDG_SESSION_DESKTOP \
   >/dev/null 2>&1 || true
 
+# Restore per-user display profiles after labwc has created its Wayland outputs.
+/usr/lib/aura/desktop/aura-display restore --wait 5 >/dev/null 2>&1 || true
+
 /usr/lib/aura/desktop/aura-wallpaper >/dev/null 2>&1 &
 waybar >/dev/null 2>&1 &
 lxqt-policykit-agent >/dev/null 2>&1 &

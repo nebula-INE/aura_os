@@ -36,6 +36,13 @@ set_background() {
   /usr/lib/aura/desktop/aura-wallpaper >/dev/null 2>&1 &
 }
 
+save_display_profile() {
+  output=$1
+  if ! /usr/lib/aura/desktop/aura-display save "$output"; then
+    show_message "Display" "The change was applied, but Aura could not save this display profile."
+  fi
+}
+
 appearance_settings() {
   while choice=$(menu "Appearance" "Midnight" "Ocean" "Graphite" "Warm" "Back"); do
     case "$choice" in
@@ -77,9 +84,17 @@ display_settings() {
             show_message "Display" "No modes were reported for $output."
           elif mode=$(menu_text "Resolution: $output" "$(printf 'Preferred\n%s' "$modes")"); then
             if [ "$mode" = "Preferred" ]; then
-              if ! wlr-randr --output "$output" --preferred; then show_message "Display" "Could not apply the preferred display mode."; fi
+              if ! wlr-randr --output "$output" --preferred; then
+                show_message "Display" "Could not apply the preferred display mode."
+              else
+                save_display_profile "$output"
+              fi
             else
-              if ! wlr-randr --output "$output" --mode "$mode"; then show_message "Display" "Could not apply the selected display mode."; fi
+              if ! wlr-randr --output "$output" --mode "$mode"; then
+                show_message "Display" "Could not apply the selected display mode."
+              else
+                save_display_profile "$output"
+              fi
             fi
           fi
           ;;
@@ -93,7 +108,11 @@ display_settings() {
               "200%") scale=2 ;;
               *) continue ;;
             esac
-            if ! wlr-randr --output "$output" --scale "$scale"; then show_message "Display" "Could not apply the selected display scale."; fi
+            if ! wlr-randr --output "$output" --scale "$scale"; then
+              show_message "Display" "Could not apply the selected display scale."
+            else
+              save_display_profile "$output"
+            fi
           fi
           ;;
         "Orientation")
@@ -105,7 +124,11 @@ display_settings() {
               "Upside down") transform=180 ;;
               *) continue ;;
             esac
-            if ! wlr-randr --output "$output" --transform "$transform"; then show_message "Display" "Could not apply the selected orientation."; fi
+            if ! wlr-randr --output "$output" --transform "$transform"; then
+              show_message "Display" "Could not apply the selected orientation."
+            else
+              save_display_profile "$output"
+            fi
           fi
           ;;
         "Back") return 0 ;;
