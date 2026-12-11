@@ -32,6 +32,11 @@ class AuraShellTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "Wofi is not installed"):
                 aura_shell.open_launcher()
 
+    def test_launcher_passes_unknown_options_through_to_wofi(self) -> None:
+        with patch.object(aura_shell, "open_launcher", return_value=0) as launcher:
+            self.assertEqual(aura_shell.main(["launcher", "--width", "640"]), 0)
+        launcher.assert_called_once_with(["--width", "640"])
+
     def test_choose_uses_only_the_supplied_menu_options(self) -> None:
         completed = subprocess.CompletedProcess(["wofi"], 0, stdout="Restart\n", stderr="")
         with (

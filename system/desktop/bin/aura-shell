@@ -143,8 +143,15 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    args = build_parser().parse_args(argv)
+    arguments = list(argv) if argv is not None else sys.argv[1:]
     try:
+        # Pass all trailing options through unchanged to the selected program.
+        # argparse otherwise treats Wofi/Settings options as Aura Shell options.
+        if arguments and arguments[0] == "launcher":
+            return int(open_launcher(arguments[1:]))
+        if arguments and arguments[0] == "settings":
+            return int(open_settings(arguments[1:]))
+        args = build_parser().parse_args(arguments)
         return int(args.handler(args))
     except (OSError, RuntimeError) as exc:
         _warn(str(exc))
