@@ -77,6 +77,14 @@ if [ "$RUNNING_VERSION" != "$VERSION" ]; then
         rm -f "$PENDING"
         printf 'Aura kernel candidate %s failed; signed fallback %s is now current.\n' "$VERSION" "$RUNNING_VERSION"
     fi
+    if [ ! -f "$SECURE_BOOT_MARKER" ] && [ -s "$KNOWN_GOOD" ] &&
+       [ "$RUNNING_VERSION" = "$(sed -n '1p' "$KNOWN_GOOD")" ]; then
+        # GRUB's one-shot next_entry was consumed by the failed candidate boot.
+        # The saved default is still the known-good kernel; clear only the
+        # stale pending marker so the next package update can be staged safely.
+        rm -f "$PENDING"
+        printf 'Aura kernel candidate %s failed; automatic fallback %s remains known-good.\n' "$VERSION" "$RUNNING_VERSION"
+    fi
     exit 0
 fi
 if [ ! -f "$SECURE_BOOT_MARKER" ]; then

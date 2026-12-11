@@ -90,10 +90,14 @@ Still gated:
 - First production publication requires the dedicated APT signing Secret,
   public-key/fingerprint Variables, and GitHub Pages deployment from the
   `gh-pages` branch.
-- The one-shot candidate failure-injection path is exercised by QEMU only on
-  the non-Secure-Boot RV64GC installer path in this integration. Secure-Boot
-  x86-64/AArch64 uses manual signed fallback selection; dedicated failure
-  injection for that path remains open.
+- The installed-guest QEMU workflow now stages a real signed APT update on
+  a separate test disk and validates recovery on all three architectures.
+  RV64GC stages a temporary rollback-test identity copied from the APT-built
+  kernel payload, injects a bad root UUID into that one-shot entry, and checks
+  automatic boot of the saved known-good kernel. Secure-Boot x86-64/AArch64
+  boots the signed fallback pair through the current alias and validates
+  signature-checked promotion; interactive GRUB menu selection and a true
+  candidate boot failure under firmware Secure Boot remain open.
 - A firmware or hardware watchdog for a kernel that hangs without rebooting
   is not implemented. The non-Secure-Boot one-shot selection falls back after
   a failed boot returns/restarts; a hard hang still requires reset. The signed

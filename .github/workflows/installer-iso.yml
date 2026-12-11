@@ -461,6 +461,14 @@ jobs:
               --disk "$GITHUB_WORKSPACE/build/qemu-installer/aura-$TARGET_ARCH-target.raw"
           fi
 
+      - name: Prepare a separate disk for failed-candidate rollback validation
+        env:
+          TARGET_ARCH: ${{ matrix.target_arch }}
+        run: |
+          cp --reflink=auto \
+            "$GITHUB_WORKSPACE/build/qemu-installer/aura-$TARGET_ARCH-target.raw" \
+            "$GITHUB_WORKSPACE/build/qemu-installer/aura-$TARGET_ARCH-rollback.raw"
+
       - name: Run signed APT kernel update and confirm the new boot
         env:
           TARGET_ARCH: ${{ matrix.target_arch }}
@@ -469,6 +477,22 @@ jobs:
           args=(
             --arch "$TARGET_ARCH"
             --disk "$GITHUB_WORKSPACE/build/qemu-installer/aura-$TARGET_ARCH-target.raw"
+            --repository "$GITHUB_WORKSPACE/build/kernel-update-repository/$TARGET_ARCH"
+          )
+          if [[ "$TARGET_ARCH" == "x86_64" || "$TARGET_ARCH" == "aarch64" ]]; then
+            args+=(--secure-boot)
+          fi
+          python3 scripts/test-kernel-update-qemu.py "${args[@]}"
+
+      - name: Inject an APT candidate boot failure and verify known-good recovery
+        env:
+          TARGET_ARCH: ${{ matrix.target_arch }}
+        run: |
+          set -euo pipefail
+          args=(
+            --failure-injection
+            --arch "$TARGET_ARCH"
+            --disk "$GITHUB_WORKSPACE/build/qemu-installer/aura-$TARGET_ARCH-rollback.raw"
             --repository "$GITHUB_WORKSPACE/build/kernel-update-repository/$TARGET_ARCH"
           )
           if [[ "$TARGET_ARCH" == "x86_64" || "$TARGET_ARCH" == "aarch64" ]]; then

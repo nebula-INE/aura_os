@@ -125,11 +125,28 @@ class KernelLifecycleTests(unittest.TestCase):
         self.assertIn("reboot:aura-6.18.64", self.log_lines())
         self.assertFalse(any(line.startswith("apt-mark:") for line in self.log_lines()))
 
-    def test_old_kernel_boot_does_not_confirm_pending_candidate(self) -> None:
+    def test_known_good_fallback_boot_clears_failed_pending_candidate(self) -> None:
         (self.root / "var/lib/aura-kernel/pending").write_text(
             "6.18.64\n", encoding="ascii"
         )
         result = self.run_script(CONFIRM, FAKE_UNAME_RELEASE="6.18.63")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertFalse((self.root / "var/lib/aura-kernel/pending").exists())
+        self.assertEqual(
+            (self.root / "var/lib/aura-kernel/known-good").read_text(encoding="ascii"),
+            "6.18.63\n",
+        )
+        self.assertIn(
+            "automatic fallback 6.18.63 remains known-good",
+            result.stdout,
+        )
+        self.assertFalse(any(line.startswith("default:") for line in self.log_lines()))
+
+    def test_unrelated_older_kernel_boot_does_not_clear_pending_candidate(self) -> None:
+        (self.root / "var/lib/aura-kernel/pending").write_text(
+            "6.18.64\n", encoding="ascii"
+        )
+        result = self.run_script(CONFIRM, FAKE_UNAME_RELEASE="6.18.62")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(
             (self.root / "var/lib/aura-kernel/pending").read_text(encoding="ascii"),
@@ -139,7 +156,6 @@ class KernelLifecycleTests(unittest.TestCase):
             (self.root / "var/lib/aura-kernel/known-good").read_text(encoding="ascii"),
             "6.18.63\n",
         )
-        self.assertFalse(any(line.startswith("default:") for line in self.log_lines()))
 
     def test_secure_boot_activation_stages_signed_current_and_fallback_aliases(self) -> None:
         self.prepare_secure_boot_trust()
