@@ -20,6 +20,8 @@ on:
       - "scripts/build-kernel-package.sh"
       - "scripts/build-kernel-update-test-repository.sh"
       - "scripts/test-kernel-update-qemu.py"
+      - "scripts/kernel_update_secureboot.py"
+      - "tests/test_kernel_update_secureboot.py"
       - "tests/test_kernel_update_repository.py"
       - "docs/kernel-update-recovery-validation.md"
       - "scripts/build-kernel-apt-repository.sh"
@@ -175,7 +177,8 @@ jobs:
             system/base/kernel/confirm-boot system/base/kernel/postinst \
             system/base/kernel/image-prerm system/base/kernel/image-postrm
           sh -n system/base/recovery/aura-recovery-banner
-          python3 -m py_compile scripts/test-installer-qemu.py scripts/test-kernel-update-qemu.py
+          python3 -m py_compile scripts/test-installer-qemu.py scripts/test-kernel-update-qemu.py scripts/kernel_update_secureboot.py
+          python3 -m unittest discover -s tests -p 'test_kernel_update_secureboot.py' -v
           python3 -m unittest discover -s tests -p 'test_installer_contract.py' -v
           python3 -m unittest discover -s tests -p 'test_offline_diagnose.py' -v
           python3 -m unittest discover -s tests -p 'test_hardware_report.py' -v
