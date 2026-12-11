@@ -58,8 +58,14 @@ def qemu_profile(
     backup_disk: Path | None = None,
     efi_disk: Path | None = None,
     secure_boot: bool = False,
+    monitor_socket: Path | None = None,
 ) -> tuple[str, list[str]]:
     target_boot_index = "2" if iso is not None else "1"
+    monitor_args = (
+        ["-monitor", f"unix:{monitor_socket},server=on,wait=off"]
+        if monitor_socket is not None
+        else ["-monitor", "none"]
+    )
     common = [
         "-m",
         "2048",
@@ -69,8 +75,7 @@ def qemu_profile(
         "none",
         "-serial",
         "stdio",
-        "-monitor",
-        "none",
+        *monitor_args,
         "-no-reboot",
         "-drive",
         f"if=pflash,format=raw,unit=1,file={firmware_vars}",
@@ -235,12 +240,13 @@ def spawn_qemu(
     backup_disk: Path | None = None,
     efi_disk: Path | None = None,
     secure_boot: bool = False,
+    monitor_socket: Path | None = None,
 ) -> pexpect.spawn:
     firmware_vars = LOG_DIR / f"{architecture}-{ 'installer' if iso else 'installed' }-vars.fd"
     shutil.copyfile(vars_template, firmware_vars)
     binary, args = qemu_profile(
         architecture, disk, firmware_vars, iso=iso, backup_disk=backup_disk,
-        efi_disk=efi_disk, secure_boot=secure_boot,
+        efi_disk=efi_disk, secure_boot=secure_boot, monitor_socket=monitor_socket,
     )
     if shutil.which(binary) is None:
         raise RuntimeError(f"QEMU binary is not installed: {binary}")
