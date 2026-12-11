@@ -232,9 +232,6 @@ def restore_profiles(wait_seconds: float = 5.0) -> list[str]:
     profiles = load_profiles()
     if not profiles:
         return []
-    if not shutil_which("wlr-randr"):
-        print("Aura Display: wlr-randr is unavailable; saved settings were not applied.", file=sys.stderr)
-        return []
     deadline = time.monotonic() + max(0.0, min(wait_seconds, 30.0))
     live: dict[str, dict[str, Any]] = {}
     while True:
@@ -247,7 +244,9 @@ def restore_profiles(wait_seconds: float = 5.0) -> list[str]:
             name for name in profiles
             if name not in live or not live[name]["enabled"]
         ]
-        if not pending or time.monotonic() >= deadline:
+        # Wait briefly only while no enabled output exists at all. A saved
+        # output that has been unplugged must not delay every subsequent login.
+        if not pending or any(item["enabled"] for item in live.values()) or time.monotonic() >= deadline:
             break
         time.sleep(min(0.25, max(0.0, deadline - time.monotonic())))
 
@@ -276,15 +275,6 @@ def restore_profiles(wait_seconds: float = 5.0) -> list[str]:
             continue
         restored.append(name)
     return restored
-
-
-def shutil_which(command: str) -> str | None:
-    """Look up an executable using PATH without an extra runtime dependency."""
-    for directory in os.environ.get("PATH", "").split(os.pathsep):
-        candidate = Path(directory or ".") / command
-        if candidate.is_file() and os.access(candidate, os.X_OK):
-            return str(candidate)
-    return None
 
 
 def main(argv: list[str] | None = None) -> int:
