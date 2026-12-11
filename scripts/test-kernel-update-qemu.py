@@ -13,9 +13,12 @@ import shlex
 import subprocess
 import sys
 import threading
+import time
 from pathlib import Path
 
 import pexpect
+
+from kernel_update_secureboot import QemuMonitor, rewrite_failure_menu
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -26,6 +29,41 @@ PASSWORD = "Aura-CI-Only-2026!"
 def require_file(path: Path, description: str) -> None:
     if not path.is_file() or path.stat().st_size == 0:
         raise RuntimeError(f"required {description} is missing or empty: {path}")
+
+
+def signed_failure_menu(architecture: str, log_dir: Path) -> tuple[str, str]:
+    """Create a throwaway signed menu with a failing current entry for recovery testing."""
+    menu_source = ROOT / "build" / "grub-secureboot" / architecture / "aura-grub.cfg"
+    require_file(menu_source, "built signed GRUB menu")
+    signing_home = os.environ.get("AURA_GRUB_SIGNING_GNUPGHOME", "")
+    signing_key = os.environ.get("AURA_GRUB_SIGNING_KEY_ID", "")
+    public_key = Path(os.environ.get("AURA_GRUB_PUBLIC_KEY_FILE", ""))
+    if not signing_home or not signing_key:
+        raise RuntimeError("GRUB CI signing identity is required for the Secure Boot recovery test")
+    require_file(public_key, "GRUB signature verification public key")
+
+    menu_path = log_dir / f"aura-{architecture}-secureboot-failure-menu.cfg"
+    signature_path = log_dir / f"aura-{architecture}-secureboot-failure-menu.cfg.sig"
+    menu_path.write_text(
+        rewrite_failure_menu(menu_source.read_text(encoding="utf-8")),
+        encoding="utf-8",
+    )
+    subprocess.run(
+        [
+            "gpg", "--batch", "--yes", "--homedir", signing_home,
+            "--digest-algo", "SHA256", "--local-user", signing_key,
+            "--detach-sign", "--output", str(signature_path), str(menu_path),
+        ],
+        check=True,
+    )
+    subprocess.run(
+        ["gpgv", "--keyring", str(public_key), str(signature_path), str(menu_path)],
+        check=True,
+    )
+    return (
+        base64.b64encode(menu_path.read_bytes()).decode("ascii"),
+        base64.b64encode(signature_path.read_bytes()).decode("ascii"),
+    )
 
 
 def firmware_vars(architecture: str, secure_boot: bool) -> Path:
@@ -208,25 +246,39 @@ echo "AURA_KERNEL_APT_UPDATE_STAGED old=$old_version new=$new_version"
             )
             if args.failure_injection:
                 if args.secure_boot:
-                    # The signed GRUB path deliberately has no mutable grubenv.
-                    # Simulate the operator selecting the signed fallback slot
-                    # after the candidate cannot be used.
+                    # Keep the candidate in the current slot, but install a validly
+                    # signed test menu whose current entry requests a nonexistent
+                    # root UUID. The fallback entry remains byte-for-byte unchanged.
+                    menu_payload, signature_payload = signed_failure_menu(args.arch, log_dir)
                     failure_script = f"""set -eu
 candidate={shlex.quote(candidate_release)}
 old="$(cat /var/lib/aura-kernel/known-good)"
 test -n "$old" && test "$old" != "$candidate"
 test "$(cat /var/lib/aura-kernel/pending)" = "$candidate"
+test -s /boot/vmlinuz-aura-current
+test -s /boot/vmlinuz-aura-current.sig
+test -s /boot/aura-initramfs-current.cpio.gz
+test -s /boot/aura-initramfs-current.cpio.gz.sig
 test -s /boot/vmlinuz-aura-fallback
 test -s /boot/vmlinuz-aura-fallback.sig
 test -s /boot/aura-initramfs-fallback.cpio.gz
 test -s /boot/aura-initramfs-fallback.cpio.gz.sig
-install -m 0644 /boot/vmlinuz-aura-fallback /boot/vmlinuz-aura-current
-install -m 0644 /boot/vmlinuz-aura-fallback.sig /boot/vmlinuz-aura-current.sig
-install -m 0644 /boot/aura-initramfs-fallback.cpio.gz /boot/aura-initramfs-current.cpio.gz
-install -m 0644 /boot/aura-initramfs-fallback.cpio.gz.sig /boot/aura-initramfs-current.cpio.gz.sig
-echo AURA_KERNEL_APT_MANUAL_FALLBACK_SELECTED
+printf '%s' {shlex.quote(menu_payload)} | base64 --decode > /boot/grub/aura-grub.cfg.new
+printf '%s' {shlex.quote(signature_payload)} | base64 --decode > /boot/grub/aura-grub.cfg.sig.new
+gpgv --keyring /usr/share/aura-kernel/secureboot/grub-trusted-key.gpg /boot/grub/aura-grub.cfg.sig.new /boot/grub/aura-grub.cfg.new >/dev/null
+grep -Fq 'set timeout=45' /boot/grub/aura-grub.cfg.new
+grep -Fq 'set root_uuid=00000000-0000-4000-8000-000000000000' /boot/grub/aura-grub.cfg.new
+mv -f /boot/grub/aura-grub.cfg.new /boot/grub/aura-grub.cfg
+mv -f /boot/grub/aura-grub.cfg.sig.new /boot/grub/aura-grub.cfg.sig
+if [ -e /boot/grub/grubenv ]; then
+  sha256sum /boot/grub/grubenv | awk '{{print $1}}'
+else
+  printf 'absent\\n'
+fi > /var/lib/aura-kernel/secureboot-grubenv-before
+chmod 0600 /var/lib/aura-kernel/secureboot-grubenv-before
+echo AURA_KERNEL_SECUREBOOT_FAILURE_MENU_STAGED
 """
-                    marker = "AURA_KERNEL_APT_MANUAL_FALLBACK_SELECTED"
+                    marker = "AURA_KERNEL_SECUREBOOT_FAILURE_MENU_STAGED"
                 else:
                     # The one-shot candidate entry is still queued by package
                     # activation. Give only that entry an invalid root UUID;
@@ -288,6 +340,102 @@ echo AURA_KERNEL_APT_CANDIDATE_FAILURE_INJECTED
                 child.logfile.close()
 
         if args.failure_injection:
+            if args.secure_boot:
+                # Boot the validly signed candidate through the real installed
+                # GRUB menu and prove its root lookup fails. After a reset, inject
+                # Down, Down, Enter to choose the signed fallback menu entry.
+                failure_log = log_dir / f"aura-{args.arch}-secureboot-grub-menu-recovery.log"
+                monitor_socket = log_dir / f"aura-{args.arch}-secureboot-grub-menu-recovery.monitor"
+                monitor_socket.unlink(missing_ok=True)
+                failed_child = spawn_qemu(
+                    args.arch,
+                    disk,
+                    vars_template,
+                    iso=None,
+                    log_path=failure_log,
+                    timeout=480,
+                    secure_boot=True,
+                    monitor_socket=monitor_socket,
+                )
+                monitor = None
+                try:
+                    monitor = QemuMonitor(monitor_socket)
+                    # The test menu has a 45-second timeout, so this delay lets
+                    # OVMF/AAVMF reach the real GRUB menu without racing firmware.
+                    time.sleep(8)
+                    monitor.command("sendkey ret")
+                    failed_child.expect(
+                        "ERROR: no ext4 block device matched root=UUID after 10 seconds",
+                        timeout=240,
+                    )
+                    monitor.command("system_reset")
+                    time.sleep(8)
+                    monitor.command("sendkey down")
+                    time.sleep(0.25)
+                    monitor.command("sendkey down")
+                    time.sleep(0.25)
+                    monitor.command("sendkey ret")
+                    login(failed_child)
+                    verify_script = f"""set -eu
+candidate={shlex.quote(candidate_release)}
+old="$(cat /var/lib/aura-kernel/known-good)"
+test -n "$old" && test "$old" != "$candidate"
+test "$(uname -r)" = "$old"
+test ! -e /var/lib/aura-kernel/pending
+test "$(cat /usr/share/aura-kernel/current-version)" = "$candidate"
+cmp -s /boot/vmlinuz-aura-current "/boot/vmlinuz-aura-$old"
+cmp -s /boot/vmlinuz-aura-current.sig "/boot/vmlinuz-aura-$old.sig"
+cmp -s /boot/aura-initramfs-current.cpio.gz "/boot/aura-initramfs-$old.cpio.gz"
+cmp -s /boot/aura-initramfs-current.cpio.gz.sig "/boot/aura-initramfs-$old.cpio.gz.sig"
+gpgv --keyring /usr/share/aura-kernel/secureboot/grub-trusted-key.gpg /boot/grub/aura-grub.cfg.sig /boot/grub/aura-grub.cfg >/dev/null
+gpgv --keyring /usr/share/aura-kernel/secureboot/grub-trusted-key.gpg /boot/vmlinuz-aura-current.sig /boot/vmlinuz-aura-current >/dev/null
+gpgv --keyring /usr/share/aura-kernel/secureboot/grub-trusted-key.gpg /boot/aura-initramfs-current.cpio.gz.sig /boot/aura-initramfs-current.cpio.gz >/dev/null
+before="$(cat /var/lib/aura-kernel/secureboot-grubenv-before)"
+if [ -e /boot/grub/grubenv ]; then
+  after="$(sha256sum /boot/grub/grubenv | awk '{{print $1}}')"
+else
+  after=absent
+fi
+test "$before" = "$after"
+echo "AURA_KERNEL_SECUREBOOT_GRUB_MENU_FALLBACK_CONFIRMED running=$(uname -r) known_good=$old candidate=$candidate"
+"""
+                    run_sudo_script(
+                        failed_child,
+                        verify_script,
+                        "AURA_KERNEL_SECUREBOOT_GRUB_MENU_FALLBACK_CONFIRMED",
+                        timeout=120,
+                    )
+                    failed_child.sendline(
+                        "sudo -S -p 'AURA_KERNEL_UPDATE_POWER_OFF_PASSWORD:' poweroff --force --force"
+                    )
+                    failed_child.expect("AURA_KERNEL_UPDATE_POWER_OFF_PASSWORD:", timeout=30)
+                    failed_child.sendline(PASSWORD)
+                    failed_child.expect(pexpect.EOF, timeout=120)
+                    failed_child.close()
+                    if failed_child.exitstatus not in (0, None):
+                        raise RuntimeError(
+                            f"{args.arch} Secure Boot fallback QEMU did not power off; "
+                            f"see {failure_log}"
+                        )
+                except Exception:
+                    if failed_child.logfile:
+                        failed_child.logfile.flush()
+                    failed_child.close(force=True)
+                    report_serial_log_tail(failure_log)
+                    raise
+                finally:
+                    if monitor is not None:
+                        monitor.close()
+                    if failed_child.logfile:
+                        failed_child.logfile.close()
+
+                print(
+                    f"Aura {args.arch}: candidate boot failure was observed under "
+                    "firmware Secure Boot; the actual GRUB fallback menu entry was "
+                    "selected with keyboard input and confirmed the known-good kernel."
+                )
+                return 0
+
             if not args.secure_boot:
                 failed_log = log_dir / f"aura-{args.arch}-apt-kernel-rollback-failed.log"
                 failed_child = spawn_qemu(
