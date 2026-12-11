@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import importlib.machinery
 import importlib.util
 import subprocess
 import unittest
@@ -8,7 +9,8 @@ from unittest.mock import call, patch
 
 ROOT = Path(__file__).resolve().parents[1]
 SHELL_PATH = ROOT / "system/desktop/bin/aura-shell"
-SPEC = importlib.util.spec_from_file_location("aura_shell", SHELL_PATH)
+LOADER = importlib.machinery.SourceFileLoader("aura_shell", str(SHELL_PATH))
+SPEC = importlib.util.spec_from_loader("aura_shell", LOADER)
 assert SPEC is not None and SPEC.loader is not None
 aura_shell = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(aura_shell)
