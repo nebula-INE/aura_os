@@ -2,7 +2,7 @@
 
 > Status: Active bring-up
 > Project: aura_os
-> Last updated: 2026-12-07
+> Last updated: 2026-12-11
 
 ## 1. Vision
 
@@ -152,8 +152,8 @@ A custom kernel is out of initial scope. Reconsidering that decision would requi
 - [x] Add package, repository signature, architecture index, local APT update, rootfs source-pinning, and QEMU console-normalization regression tests.
 - [x] Add fail-closed signed-menu/kernel/initramfs preflight before Secure Boot alias replacement. Failure-injection tests prove an invalid known-good kernel signature and an invalid AArch64 fallback initramfs signature leave the current aliases and pending state unchanged (see [kernel update and recovery validation](docs/kernel-update-recovery-validation.md)).
 - [x] Add a signed local APT repository upgrade-solver test from installed kernel package state; the test verifies the newer image/meta packages are selected without package removals. This is a download-only solver test, not an installed-system update.
-- [ ] Execute a real signed-repository `apt-get update && apt-get upgrade` inside installed QEMU guests using two distinct bootable kernel releases; verify dpkg activation and first-boot confirmation on x86-64, AArch64, and RV64GC (CI harness added; keep unchecked until the matrix passes).
-- [ ] Exercise the installed Secure Boot manual-fallback selection under firmware-enforced QEMU on x86-64/AArch64; keep production publication disabled until release-key provisioning and independent fingerprint publication are complete.
+- [x] Execute a real signed-repository `apt-get update && apt-get upgrade` inside installed QEMU guests using two distinct bootable kernel releases; verify dpkg activation and first-boot confirmation on x86-64, AArch64, and RV64GC (PR #45; all three architecture jobs passed).
+- [ ] Validate actual installed Secure Boot GRUB menu recovery under firmware-enforced QEMU on x86-64/AArch64: boot a signed candidate with an intentionally invalid root UUID, reset, select the signed fallback with keyboard input, and verify recovery without mutating `grubenv` (harness added; retain unchecked until Actions passes). Keep production publication disabled until release-key provisioning and independent fingerprint publication are complete.
 
 **Exit criteria:** core system workflows behave consistently across all three targets.
 
@@ -200,11 +200,11 @@ A custom kernel is out of initial scope. Reconsidering that decision would requi
 - [x] Add dedicated RSA/X.509 Authenticode signing and offline verification for EFI-stub boot media, with isolated ephemeral CI and persistent release key paths (ADR 0021).
 - [x] Sign versioned installed EFI-stub kernels and enforce signed loadable modules using the same X.509 identity; package the public certificate and signature reports (ADR 0022). CI verifies signatures offline for all three targets.
 - [x] Build Authenticode-signed GRUB EFI images for x86-64/AArch64 with an embedded OpenPGP trust key and a signature-enforcing bootstrap; install a separately signed menu and sign the versioned kernel/external initramfs files (ADR 0023).
-- [ ] Validate UEFI owner-key enrollment and the installed boot chain with Secure Boot enabled in QEMU and on physical x86-64/AArch64 reference systems. Until those tests pass, keep Secure Boot disabled after installation.
+- [ ] Validate the installed owner-key boot chain on physical x86-64/AArch64 reference systems. Firmware-enforced QEMU owner-key boot and the interactive signed-fallback path are covered by installer CI; physical compatibility and owner-key enrollment remain unvalidated.
 - [ ] Implement/validate the equivalent installed boot chain for RISC-V after selecting supported firmware. RISC-V firmware support remains unclaimed.
 - [ ] Harden default services, permissions, and network exposure.
 - [ ] Establish vulnerability tracking and kernel/userspace update cadence.
-- [ ] Validate `apt upgrade` of `aura-kernel`, matched initramfs deployment, GRUB regeneration, failed-candidate fallback, and previous-kernel rollback on x86-64, AArch64, and RV64GC.
+- [x] Validate `apt upgrade` of `aura-kernel`, matched initramfs deployment, GRUB regeneration, failed-candidate fallback, and previous-kernel rollback on x86-64, AArch64, and RV64GC (installed-guest CI; PR #45).
 - [ ] Publish reproducible build instructions, component notices, and support matrix.
 - [ ] Run regression, compatibility, and performance tests on all targets.
 - [ ] Publish reproducible per-architecture performance comparisons against the defined Linux reference.
@@ -452,4 +452,5 @@ Adjust this structure to the selected kernel and build system. Do not create emp
 - [x] Add multi-architecture QEMU coverage that corrupts and restores both root and EFI sentinels.
 - [ ] Run full CI and review the restore flow before marking the stacked PR ready.
 - [x] Add `restore.sh --verify-only` to validate backup compatibility without writable mounts or media changes.
-- [x] Installed x86-64/AArch64 GRUB EFI is owner-signed, embeds an OpenPGP trust key, and loads a detached-signed external menu; kernel/initramfs signatures are enforced with CLI, menu editing, and rescue mode disabled. Use the pinned GRUB 2.14-5 build toolchain. Firmware-on QEMU validation remains open.
+- [x] Installed x86-64/AArch64 GRUB EFI is owner-signed, embeds an OpenPGP trust key, and loads a detached-signed external menu; kernel/initramfs signatures are enforced with CLI, menu editing, and rescue mode disabled. Use the pinned GRUB 2.14-5 build toolchain.
+- [ ] Retain a passing firmware-enforced QEMU run that demonstrates actual GRUB current-entry failure and keyboard selection of the signed fallback (test harness added; CI evidence pending).
