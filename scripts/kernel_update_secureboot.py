@@ -27,9 +27,15 @@ def rewrite_failure_menu(menu: str) -> str:
     probe_line = "    probe --set=root_uuid --fs-uuid ($root)"
     if current_entry.count(probe_line) != 1:
         raise ValueError("current entry does not contain the expected root UUID probe")
+    root_argument = "root=UUID=$root_uuid"
+    if current_entry.count(root_argument) != 1:
+        raise ValueError("current entry does not contain exactly one root UUID kernel argument")
+    # Change the actual linux command-line token. A GRUB variable assignment
+    # after probe is not a reliable way to override a value expanded for a
+    # menuentry body, so the failure must be explicit in the signed menu text.
     current_entry = current_entry.replace(
-        probe_line,
-        probe_line + f"\n    set root_uuid={INVALID_ROOT_UUID}",
+        root_argument,
+        f"root=UUID={INVALID_ROOT_UUID}",
         1,
     )
     return menu[:entry_start] + current_entry + menu[entry_end:]
