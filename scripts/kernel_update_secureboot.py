@@ -30,9 +30,8 @@ def rewrite_failure_menu(menu: str) -> str:
     root_argument = "root=UUID=$root_uuid"
     if current_entry.count(root_argument) != 1:
         raise ValueError("current entry does not contain exactly one root UUID kernel argument")
-    # Change the actual linux command-line token. A GRUB variable assignment
-    # after probe is not a reliable way to override a value expanded for a
-    # menuentry body, so the failure must be explicit in the signed menu text.
+    # Change the actual linux command-line token so the signed menu contains
+    # the exact invalid UUID that the initramfs is expected to receive.
     current_entry = current_entry.replace(
         root_argument,
         f"root=UUID={INVALID_ROOT_UUID}",
