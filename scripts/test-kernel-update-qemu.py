@@ -271,7 +271,7 @@ printf '%s' {shlex.quote(menu_payload)} | base64 --decode > /boot/grub/aura-grub
 printf '%s' {shlex.quote(signature_payload)} | base64 --decode > /boot/grub/aura-grub.cfg.sig.new
 gpgv --keyring /usr/share/aura-kernel/secureboot/grub-trusted-key.gpg /boot/grub/aura-grub.cfg.sig.new /boot/grub/aura-grub.cfg.new >/dev/null
 grep -Fq 'set timeout=45' /boot/grub/aura-grub.cfg.new
-grep -Fq 'set root_uuid=00000000-0000-4000-8000-000000000000' /boot/grub/aura-grub.cfg.new
+grep -Fq 'root=UUID=00000000-0000-4000-8000-000000000000' /boot/grub/aura-grub.cfg.new
 mv -f /boot/grub/aura-grub.cfg.new /boot/grub/aura-grub.cfg
 mv -f /boot/grub/aura-grub.cfg.sig.new /boot/grub/aura-grub.cfg.sig
 if [ -e /boot/grub/grubenv ]; then
@@ -364,16 +364,33 @@ echo AURA_KERNEL_APT_CANDIDATE_FAILURE_INJECTED
                 monitor = None
                 try:
                     monitor = QemuMonitor(monitor_socket)
-                    # The test menu has a 45-second timeout, so this delay lets
-                    # OVMF/AAVMF reach the real GRUB menu without racing firmware.
-                    time.sleep(8)
-                    monitor.command("sendkey ret")
-                    failed_child.expect(
-                        "ERROR: no ext4 block device matched root=UUID after 10 seconds",
+                    # The signed test menu defaults to the deliberately broken
+                    # current entry. Let GRUB's timeout select it automatically;
+                    # sending Enter here can race slow OVMF/AAVMF startup.
+                    failed_boot_result = failed_child.expect(
+                        [
+                            "ERROR: no ext4 block device matched root=UUID after 10 seconds",
+                            "aura-os login:",
+                            "Kernel panic",
+                            pexpect.EOF,
+                        ],
                         timeout=240,
                     )
+                    if failed_boot_result != 0:
+                        reasons = {
+                            1: "unexpectedly reached the login prompt",
+                            2: "panicked instead of reporting the invalid root UUID",
+                            3: "exited before reporting the invalid root UUID",
+                        }
+                        raise RuntimeError(
+                            f"{args.arch} Secure Boot failure injection "
+                            f"{reasons[failed_boot_result]}; the signed GRUB "
+                            f"failure entry was not exercised; see {failure_log}"
+                        )
                     monitor.command("system_reset")
-                    time.sleep(8)
+                    # Allow UEFI and the signed GRUB menu to initialize before
+                    # navigating to the third entry (Aura OS fallback).
+                    time.sleep(20)
                     monitor.command("sendkey down")
                     time.sleep(0.25)
                     monitor.command("sendkey down")
