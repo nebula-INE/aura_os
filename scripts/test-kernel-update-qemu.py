@@ -382,10 +382,46 @@ echo AURA_KERNEL_APT_CANDIDATE_FAILURE_INJECTED
                             2: "panicked instead of reporting the invalid root UUID",
                             3: "exited before reporting the invalid root UUID",
                         }
+                        if failed_boot_result == 1:
+                            # Preserve the unexpected successful boot as evidence.
+                            # The serial log now records the exact kernel command
+                            # line, mounted root UUID, signed menu contents and EFI
+                            # boot entries so we can distinguish a stale menu from
+                            # a firmware boot-path bypass.
+                            failed_child.sendline(USERNAME)
+                            failed_child.expect(r"Password:\\s*", timeout=60)
+                            failed_child.sendline(PASSWORD)
+                            failed_child.expect(r"[$#] ", timeout=90)
+                            diagnostic_script = f\x27\x27\x27set -eu
+echo AURA_SECUREBOOT_UNEXPECTED_LOGIN_DIAGNOSTICS_BEGIN
+echo "--- running kernel ---"
+uname -a
+echo "--- actual kernel command line ---"
+cat /proc/cmdline
+echo "--- mounted root filesystem ---"
+findmnt -n -o SOURCE,FSTYPE,UUID /
+echo "--- installed signed GRUB menu ---"
+sed -n '1,180p' /boot/grub/aura-grub.cfg
+echo "--- installed menu signature ---"
+gpgv --keyring /usr/share/aura-kernel/secureboot/grub-trusted-key.gpg /boot/grub/aura-grub.cfg.sig /boot/grub/aura-grub.cfg
+echo "--- expected failure argument ---"
+grep -F 'root=UUID=00000000-0000-4000-8000-000000000000' /boot/grub/aura-grub.cfg || true
+echo "--- EFI boot entries ---"
+if command -v efibootmgr >/dev/null 2>&1; then efibootmgr -v || true; else echo efibootmgr-unavailable; fi
+echo "--- EFI loader files ---"
+find /boot/efi/EFI -maxdepth 3 -type f -printf '%p\\n' 2>/dev/null | sort || true
+echo AURA_SECUREBOOT_UNEXPECTED_LOGIN_DIAGNOSTICS_END
+\x27\x27\x27
+                            run_sudo_script(
+                                failed_child,
+                                diagnostic_script,
+                                "AURA_SECUREBOOT_UNEXPECTED_LOGIN_DIAGNOSTICS_END",
+                                timeout=60,
+                            )
                         raise RuntimeError(
                             f"{args.arch} Secure Boot failure injection "
-                            f"{reasons[failed_boot_result]}; the signed GRUB "
-                            f"failure entry was not exercised; see {failure_log}"
+                            f"{reasons[failed_boot_result]}; diagnostic guest state "
+                            f"was captured in {failure_log}"
                         )
                     monitor.command("system_reset")
                     # Allow UEFI and the signed GRUB menu to initialize before
