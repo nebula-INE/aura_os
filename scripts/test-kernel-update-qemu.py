@@ -8,6 +8,7 @@ import base64
 import functools
 import http.server
 import os
+import re
 import runpy
 import shlex
 import subprocess
@@ -95,6 +96,16 @@ def login(child: pexpect.spawn, *, timeout: int = 360) -> None:
     child.expect(r"[$#] ", timeout=90)
 
 
+def _disable_terminal_echo(child: pexpect.spawn) -> None:
+    child.sendline("stty -echo")
+    child.expect(r"[$#] ", timeout=30)
+
+
+def _restore_terminal_echo(child: pexpect.spawn) -> None:
+    child.sendline("stty echo")
+    child.expect(r"[$#] ", timeout=30)
+
+
 def run_sudo_script(
     child: pexpect.spawn,
     script: str,
@@ -102,15 +113,53 @@ def run_sudo_script(
     *,
     timeout: int,
 ) -> None:
+    # Disable line echo before sending the command: otherwise pexpect can
+    # mistake the marker embedded in the echoed command for script output.
+    _disable_terminal_echo(child)
     command = (
-        "sudo -S -p 'AURA_KERNEL_UPDATE_SUDO_PASSWORD:' sh -eu -c "
+        "sudo -k && sudo -S -p 'AURA_KERNEL_UPDATE_SUDO_PASSWORD:' "
+        "sh -eu -c "
         + shlex.quote(script)
+        + f"; status=$?; printf '\\n{marker}:%s\\n' \"$status\""
     )
     child.sendline(command)
     child.expect("AURA_KERNEL_UPDATE_SUDO_PASSWORD:", timeout=30)
     child.sendline(PASSWORD)
-    child.expect(marker, timeout=timeout)
+    child.expect(rf"{re.escape(marker)}:(\\d+)", timeout=timeout)
+    status = int(child.match.group(1))
     child.expect(r"[$#] ", timeout=60)
+    _restore_terminal_echo(child)
+    if status != 0:
+        raise RuntimeError(f"guest script failed with exit status {status}: {marker}")
+
+
+def write_guest_base64_file(
+    child: pexpect.spawn,
+    destination: str,
+    payload: str,
+) -> None:
+    """Transfer a base64 file in short TTY-safe lines and decode it as root."""
+    if not payload or re.fullmatch(r"[A-Za-z0-9+/=]+", payload) is None:
+        raise ValueError("guest file payload must be non-empty base64 text")
+    quoted_destination = shlex.quote(destination)
+    command = (
+        "sudo -k && sudo -S -p 'AURA_KERNEL_UPDATE_SUDO_PASSWORD:' "
+        "sh -eu -c "
+        + shlex.quote(
+            f"umask 077; base64 --decode > {quoted_destination}; "
+            f"chmod 0644 {quoted_destination}"
+        )
+    )
+    _disable_terminal_echo(child)
+    child.sendline(command)
+    child.expect("AURA_KERNEL_UPDATE_SUDO_PASSWORD:", timeout=30)
+    child.sendline(PASSWORD)
+    # Keep each canonical-input line far below the usual 4096-byte TTY limit.
+    for offset in range(0, len(payload), 76):
+        child.sendline(payload[offset : offset + 76])
+    child.sendcontrol("d")
+    child.expect(r"[$#] ", timeout=90)
+    _restore_terminal_echo(child)
 
 
 def start_repository_server(repository: Path) -> tuple[http.server.ThreadingHTTPServer, int]:
@@ -250,6 +299,12 @@ echo "AURA_KERNEL_APT_UPDATE_STAGED old=$old_version new=$new_version"
                     # signed test menu whose current entry requests a nonexistent
                     # root UUID. The fallback entry remains byte-for-byte unchanged.
                     menu_payload, signature_payload = signed_failure_menu(args.arch, log_dir)
+                    write_guest_base64_file(
+                        child, "/boot/grub/aura-grub.cfg.new", menu_payload
+                    )
+                    write_guest_base64_file(
+                        child, "/boot/grub/aura-grub.cfg.sig.new", signature_payload
+                    )
                     failure_script = f"""set -eu
 candidate={shlex.quote(candidate_release)}
 old="$(cat /var/lib/aura-kernel/known-good)"
@@ -267,13 +322,16 @@ gpgv --keyring /usr/share/aura-kernel/secureboot/grub-trusted-key.gpg /boot/vmli
 gpgv --keyring /usr/share/aura-kernel/secureboot/grub-trusted-key.gpg /boot/aura-initramfs-current.cpio.gz.sig /boot/aura-initramfs-current.cpio.gz >/dev/null
 gpgv --keyring /usr/share/aura-kernel/secureboot/grub-trusted-key.gpg /boot/vmlinuz-aura-fallback.sig /boot/vmlinuz-aura-fallback >/dev/null
 gpgv --keyring /usr/share/aura-kernel/secureboot/grub-trusted-key.gpg /boot/aura-initramfs-fallback.cpio.gz.sig /boot/aura-initramfs-fallback.cpio.gz >/dev/null
-printf '%s' {shlex.quote(menu_payload)} | base64 --decode > /boot/grub/aura-grub.cfg.new
-printf '%s' {shlex.quote(signature_payload)} | base64 --decode > /boot/grub/aura-grub.cfg.sig.new
+test -s /boot/grub/aura-grub.cfg.new
+test -s /boot/grub/aura-grub.cfg.sig.new
 gpgv --keyring /usr/share/aura-kernel/secureboot/grub-trusted-key.gpg /boot/grub/aura-grub.cfg.sig.new /boot/grub/aura-grub.cfg.new >/dev/null
 grep -Fq 'set timeout=45' /boot/grub/aura-grub.cfg.new
 grep -Fq 'root=UUID=00000000-0000-4000-8000-000000000000' /boot/grub/aura-grub.cfg.new
 mv -f /boot/grub/aura-grub.cfg.new /boot/grub/aura-grub.cfg
 mv -f /boot/grub/aura-grub.cfg.sig.new /boot/grub/aura-grub.cfg.sig
+grep -Fq 'set timeout=45' /boot/grub/aura-grub.cfg
+grep -Fq 'root=UUID=00000000-0000-4000-8000-000000000000' /boot/grub/aura-grub.cfg
+sync
 if [ -e /boot/grub/grubenv ]; then
   sha256sum /boot/grub/grubenv | awk '{{print $1}}'
 else
