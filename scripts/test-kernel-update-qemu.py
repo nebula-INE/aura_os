@@ -125,7 +125,7 @@ def run_sudo_script(
     child.sendline(command)
     child.expect("AURA_KERNEL_UPDATE_SUDO_PASSWORD:", timeout=30)
     child.sendline(PASSWORD)
-    child.expect(rf"{re.escape(marker)}:(\\d+)", timeout=timeout)
+    child.expect(rf"{re.escape(marker)}:(\d+)", timeout=timeout)
     status = int(child.match.group(1))
     child.expect(r"[$#] ", timeout=60)
     _restore_terminal_echo(child)
@@ -149,6 +149,7 @@ def write_guest_base64_file(
             f"umask 077; base64 --decode > {quoted_destination}; "
             f"chmod 0644 {quoted_destination}"
         )
+        + "; status=$?; printf '\\nAURA_BASE64_FILE_WRITTEN:%s\\n' \"$status\""
     )
     _disable_terminal_echo(child)
     child.sendline(command)
@@ -158,8 +159,15 @@ def write_guest_base64_file(
     for offset in range(0, len(payload), 76):
         child.sendline(payload[offset : offset + 76])
     child.sendcontrol("d")
-    child.expect(r"[$#] ", timeout=90)
+    child.expect(r"AURA_BASE64_FILE_WRITTEN:(\\d+)", timeout=90)
+    status = int(child.match.group(1))
+    child.expect(r"[$#] ", timeout=60)
     _restore_terminal_echo(child)
+    if status != 0:
+        raise RuntimeError(
+            f"guest could not write the Secure Boot test payload: {destination} "
+            f"(exit status {status})"
+        )
 
 
 def start_repository_server(repository: Path) -> tuple[http.server.ThreadingHTTPServer, int]:
