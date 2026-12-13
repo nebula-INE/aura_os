@@ -159,7 +159,7 @@ def write_guest_base64_file(
     for offset in range(0, len(payload), 76):
         child.sendline(payload[offset : offset + 76])
     child.sendcontrol("d")
-    child.expect(r"AURA_BASE64_FILE_WRITTEN:(\\d+)", timeout=90)
+    child.expect(r"AURA_BASE64_FILE_WRITTEN:(\d+)", timeout=90)
     status = int(child.match.group(1))
     child.expect(r"[$#] ", timeout=60)
     _restore_terminal_echo(child)
