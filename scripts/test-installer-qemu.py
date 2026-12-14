@@ -259,7 +259,9 @@ def spawn_qemu(
         timeout=timeout,
         env=os.environ.copy(),
     )
-    # Keep guest output for diagnostics, but never persist host-to-guest input.\n    # pexpect.logfile records both directions and would expose CI login/sudo passwords.\n    child.logfile_read = log_path.open("w", encoding="utf-8")
+    # Keep guest output for diagnostics, but never persist host-to-guest input.
+    # pexpect.logfile_read records both directions and would expose CI login/sudo passwords.
+    child.logfile_read = log_path.open("w", encoding="utf-8")
     return child
 
 
@@ -447,14 +449,14 @@ def run_offline_rescue(architecture: str, iso: Path, disk: Path, efi_disk: Path,
         return backup_dir
 
     except Exception:
-        if child.logfile:
-            child.logfile.flush()
+        if child.logfile_read:
+            child.logfile_read.flush()
         child.close(force=True)
         report_serial_log_tail(log_path)
         raise
     finally:
-        if child.logfile:
-            child.logfile.close()
+        if child.logfile_read:
+            child.logfile_read.close()
 
 def run_offline_restore(
     architecture: str,
@@ -562,14 +564,14 @@ def run_offline_restore(
             if child.exitstatus not in (0, None):
                 raise RuntimeError(f"offline restore QEMU exited with status {child.exitstatus}; see {log_path}")
     except Exception:
-        if child.logfile:
-            child.logfile.flush()
+        if child.logfile_read:
+            child.logfile_read.flush()
         child.close(force=True)
         report_serial_log_tail(log_path)
         raise
     finally:
-        if child.logfile:
-            child.logfile.close()
+        if child.logfile_read:
+            child.logfile_read.close()
 
     log_text = log_path.read_text(encoding="utf-8", errors="replace")
     if "AURA_INSTALLER_READY" in log_text:
@@ -682,14 +684,14 @@ def run_installer(
                 f"installer QEMU exited with status {child.exitstatus}; see {log_path}"
             )
     except Exception:
-        if child.logfile:
-            child.logfile.flush()
+        if child.logfile_read:
+            child.logfile_read.flush()
         child.close(force=True)
         report_serial_log_tail(log_path)
         raise
     finally:
-        if child.logfile:
-            child.logfile.close()
+        if child.logfile_read:
+            child.logfile_read.close()
 
 
 def run_installed_boot(
@@ -846,14 +848,14 @@ def run_installed_boot(
                 f"installed-system QEMU exited with status {child.exitstatus}; see {log_path}"
             )
     except Exception:
-        if child.logfile:
-            child.logfile.flush()
+        if child.logfile_read:
+            child.logfile_read.flush()
         child.close(force=True)
         report_serial_log_tail(log_path)
         raise
     finally:
-        if child.logfile:
-            child.logfile.close()
+        if child.logfile_read:
+            child.logfile_read.close()
 
 
 
@@ -948,14 +950,14 @@ echo AURA_KERNEL_ROLLBACK_CANDIDATE_STAGED
                 f"see {stage_log}"
             )
     except Exception:
-        if child.logfile:
-            child.logfile.flush()
+        if child.logfile_read:
+            child.logfile_read.flush()
         child.close(force=True)
         report_serial_log_tail(stage_log)
         raise
     finally:
-        if child.logfile:
-            child.logfile.close()
+        if child.logfile_read:
+            child.logfile_read.close()
 
     failed_log = LOG_DIR / f"aura-{architecture}-kernel-rollback-failed-candidate.log"
     failed_child = spawn_qemu(
@@ -984,14 +986,14 @@ echo AURA_KERNEL_ROLLBACK_CANDIDATE_STAGED
             )
         failed_child.close(force=True)
     except Exception:
-        if failed_child.logfile:
-            failed_child.logfile.flush()
+        if failed_child.logfile_read:
+            failed_child.logfile_read.flush()
         failed_child.close(force=True)
         report_serial_log_tail(failed_log)
         raise
     finally:
-        if failed_child.logfile:
-            failed_child.logfile.close()
+        if failed_child.logfile_read:
+            failed_child.logfile_read.close()
 
     fallback_log = LOG_DIR / f"aura-{architecture}-kernel-rollback-fallback.log"
     fallback_child = spawn_qemu(
@@ -1055,14 +1057,14 @@ echo AURA_KERNEL_ROLLBACK_CONFIRMED
                 f"{fallback_child.exitstatus}; see {fallback_log}"
             )
     except Exception:
-        if fallback_child.logfile:
-            fallback_child.logfile.flush()
+        if fallback_child.logfile_read:
+            fallback_child.logfile_read.flush()
         fallback_child.close(force=True)
         report_serial_log_tail(fallback_log)
         raise
     finally:
-        if fallback_child.logfile:
-            fallback_child.logfile.close()
+        if fallback_child.logfile_read:
+            fallback_child.logfile_read.close()
 
     failed_text = failed_log.read_text(encoding="utf-8", errors="replace")
     fallback_text = fallback_log.read_text(encoding="utf-8", errors="replace")
