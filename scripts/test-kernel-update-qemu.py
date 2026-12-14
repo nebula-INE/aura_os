@@ -489,10 +489,38 @@ echo AURA_SECUREBOOT_UNEXPECTED_LOGIN_DIAGNOSTICS_END
                             f"{reasons[failed_boot_result]}; diagnostic guest state "
                             f"was captured in {failure_log}"
                         )
-                    monitor.command("system_reset")
+                    # The deliberately invalid root UUID makes the initramfs
+                    # terminate. With QEMU's -no-reboot policy, some firmware
+                    # targets exit the VM instead of remaining available for a
+                    # monitor reset. Always start a clean guest process for the
+                    # fallback selection; this also avoids sending keys to a
+                    # dead monitor after an initramfs panic.
+                    monitor.close()
+                    monitor = None
+                    if failed_child.isalive():
+                        failed_child.close(force=True)
+                    if failed_child.logfile:
+                        failed_child.logfile.close()
+                    fallback_log = log_dir / f"aura-{args.arch}-secureboot-grub-fallback.log"
+                    fallback_monitor_socket = (
+                        Path(os.environ.get("RUNNER_TEMP", "/tmp"))
+                        / f"aura-{args.arch}-{os.getpid()}-fallback.monitor"
+                    )
+                    fallback_monitor_socket.unlink(missing_ok=True)
+                    failed_child = spawn_qemu(
+                        args.arch,
+                        disk,
+                        vars_template,
+                        iso=None,
+                        log_path=fallback_log,
+                        timeout=480,
+                        secure_boot=True,
+                        monitor_socket=fallback_monitor_socket,
+                    )
+                    monitor = QemuMonitor(fallback_monitor_socket)
                     # Allow UEFI and the signed GRUB menu to initialize before
                     # navigating to the third entry (Aura OS fallback).
-                    time.sleep(20)
+                    time.sleep(30)
                     monitor.command("sendkey down")
                     time.sleep(0.25)
                     monitor.command("sendkey down")
