@@ -138,13 +138,16 @@ if [[ "$GRUB_FILE_SIGNATURES" == "1" ]]; then
     "$IMAGE_ROOT/boot/vmlinuz-aura-$KERNEL_RELEASE" >/dev/null
 fi
 if [[ "$AURA_SECURE_BOOT" == "1" ]]; then
-  mkdir -p "$IMAGE_ROOT/usr/share/aura-kernel/secureboot"
+  # Trust anchors are shared across installed kernel versions. Keep them in
+  # the stable aura-kernel package, not in every versioned image package:
+  # multiple aura-kernel-image-* packages intentionally coexist for rollback.
+  mkdir -p "$META_ROOT/usr/share/aura-kernel/trust"
   install -m 0644 "$SECURE_BOOT_REPORT" \
     "$IMAGE_ROOT/usr/share/aura-kernel/$KERNEL_RELEASE.secureboot.txt"
   install -m 0644 "$MODULE_SIGNATURE_REPORT" \
     "$IMAGE_ROOT/usr/share/aura-kernel/$KERNEL_RELEASE.modules-signatures.txt"
   install -m 0644 "$SECURE_BOOT_CERT_DER_FILE" \
-    "$IMAGE_ROOT/usr/share/aura-kernel/secureboot/aura-uefi-db.cer"
+    "$META_ROOT/usr/share/aura-kernel/trust/aura-uefi-db.cer"
   cat > "$IMAGE_ROOT/usr/share/aura-kernel/$KERNEL_RELEASE.secureboot.conf" <<CONF
 AURA_SECURE_BOOT_KERNEL=1
 AURA_SECURE_BOOT_MODULES=$MODULES_ENABLED
@@ -153,9 +156,9 @@ AURA_SECURE_BOOT_GRUB=$GRUB_FILE_SIGNATURES
 CONF
   if [[ "$GRUB_FILE_SIGNATURES" == "1" ]]; then
     install -m 0644 "$GRUB_PUBLIC_KEY_FILE" \
-      "$IMAGE_ROOT/usr/share/aura-kernel/secureboot/grub-trusted-key.gpg"
+      "$META_ROOT/usr/share/aura-kernel/trust/grub-trusted-key.gpg"
     printf '%s\n' "$GRUB_SIGNING_KEY_ID" > \
-      "$IMAGE_ROOT/usr/share/aura-kernel/secureboot/grub-trusted-key.fingerprint"
+      "$META_ROOT/usr/share/aura-kernel/trust/grub-trusted-key.fingerprint"
   fi
 fi
 if [[ "$INITRAMFS_MODE" == external ]]; then
