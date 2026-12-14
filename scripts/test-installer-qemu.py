@@ -260,7 +260,7 @@ def spawn_qemu(
         env=os.environ.copy(),
     )
     # Keep guest output for diagnostics, but never persist host-to-guest input.
-    # pexpect.logfile_read records both directions and would expose CI login/sudo passwords.
+    # pexpect.logfile records both directions and would expose CI login/sudo passwords.
     child.logfile_read = log_path.open("w", encoding="utf-8")
     return child
 
