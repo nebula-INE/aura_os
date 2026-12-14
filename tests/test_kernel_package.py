@@ -131,7 +131,7 @@ class KernelPackageBuildTests(unittest.TestCase):
             "Module: kernel/test-driver.ko | signer=Aura test | signature=PKCS#7 | hash=sha256\n",
             encoding="ascii",
         )
-        image, _meta = self.build(
+        image, meta = self.build(
             "x86_64",
             {
                 "AURA_SECURE_BOOT": "1",
@@ -148,16 +148,25 @@ class KernelPackageBuildTests(unittest.TestCase):
             capture_output=True,
             timeout=15,
         )
+        meta_extracted = self.root / "extract-secureboot-meta"
+        meta_extracted.mkdir()
+        subprocess.run(
+            ["dpkg-deb", "--extract", str(meta), str(meta_extracted)],
+            check=True,
+            capture_output=True,
+            timeout=15,
+        )
         share = extracted / "usr/share/aura-kernel"
+        trust = meta_extracted / "usr/share/aura-kernel/trust"
         config = (share / f"{KERNEL_VERSION}.secureboot.conf").read_text(encoding="ascii")
         self.assertIn("AURA_SECURE_BOOT_KERNEL=1", config)
         self.assertIn("AURA_SECURE_BOOT_MODULES=1", config)
         self.assertIn(f"AURA_SECURE_BOOT_CERT_SHA256={fingerprint}", config)
         self.assertIn("AURA_SECURE_BOOT_GRUB=1", config)
-        packaged_grub_key = share / "secureboot/grub-trusted-key.gpg"
+        packaged_grub_key = trust / "grub-trusted-key.gpg"
         self.assertEqual(packaged_grub_key.read_bytes(), self.grub_public_key.read_bytes())
         self.assertEqual(
-            (share / "secureboot/grub-trusted-key.fingerprint").read_text(encoding="ascii").strip(),
+            (trust / "grub-trusted-key.fingerprint").read_text(encoding="ascii").strip(),
             self.grub_fingerprint,
         )
         signed_kernel = extracted / "boot" / f"vmlinuz-aura-{KERNEL_VERSION}"
@@ -176,9 +185,11 @@ class KernelPackageBuildTests(unittest.TestCase):
             ).stdout
             self.assertIn("digest algo 8", packet_info)
         self.assertEqual(
-            (share / "secureboot/aura-uefi-db.cer").read_bytes(),
+            (trust / "aura-uefi-db.cer").read_bytes(),
             certificate_der.read_bytes(),
         )
+        self.assertFalse((share / "secureboot/aura-uefi-db.cer").exists())
+        self.assertFalse((share / "secureboot/grub-trusted-key.gpg").exists())
         self.assertTrue((share / f"{KERNEL_VERSION}.secureboot.txt").is_file())
         self.assertIn(
             "Signed modules: 1",
