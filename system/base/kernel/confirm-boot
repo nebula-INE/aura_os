@@ -16,7 +16,11 @@ if [ "$RUNNING_VERSION" != "$VERSION" ]; then
         # If the operator selected the fallback entry, make that verified
         # kernel the new current alias and clear the failed candidate.
         GRUB_CONFIG="$(path /boot/grub/aura-grub.cfg)"
+        GRUB_PUBLIC_KEY="$(path /usr/share/aura-kernel/trust/grub-trusted-key.gpg)"
+    if [ ! -s "$GRUB_PUBLIC_KEY" ]; then
+        # Compatibility with systems upgraded from the pre-split package layout.
         GRUB_PUBLIC_KEY="$(path /usr/share/aura-kernel/secureboot/grub-trusted-key.gpg)"
+    fi
         [ -s "$GRUB_CONFIG" ] && [ -s "$GRUB_CONFIG.sig" ] && [ -s "$GRUB_PUBLIC_KEY" ] || {
             echo "Aura Secure Boot: signed GRUB menu, signature, or trust key is missing." >&2
             exit 1
