@@ -326,13 +326,13 @@ test -s /boot/vmlinuz-aura-fallback
 test -s /boot/vmlinuz-aura-fallback.sig
 test -s /boot/aura-initramfs-fallback.cpio.gz
 test -s /boot/aura-initramfs-fallback.cpio.gz.sig
-gpgv --keyring /usr/share/aura-kernel/secureboot/grub-trusted-key.gpg /boot/vmlinuz-aura-current.sig /boot/vmlinuz-aura-current >/dev/null
-gpgv --keyring /usr/share/aura-kernel/secureboot/grub-trusted-key.gpg /boot/aura-initramfs-current.cpio.gz.sig /boot/aura-initramfs-current.cpio.gz >/dev/null
-gpgv --keyring /usr/share/aura-kernel/secureboot/grub-trusted-key.gpg /boot/vmlinuz-aura-fallback.sig /boot/vmlinuz-aura-fallback >/dev/null
-gpgv --keyring /usr/share/aura-kernel/secureboot/grub-trusted-key.gpg /boot/aura-initramfs-fallback.cpio.gz.sig /boot/aura-initramfs-fallback.cpio.gz >/dev/null
+gpgv --keyring /usr/share/aura-kernel/trust/grub-trusted-key.gpg /boot/vmlinuz-aura-current.sig /boot/vmlinuz-aura-current >/dev/null
+gpgv --keyring /usr/share/aura-kernel/trust/grub-trusted-key.gpg /boot/aura-initramfs-current.cpio.gz.sig /boot/aura-initramfs-current.cpio.gz >/dev/null
+gpgv --keyring /usr/share/aura-kernel/trust/grub-trusted-key.gpg /boot/vmlinuz-aura-fallback.sig /boot/vmlinuz-aura-fallback >/dev/null
+gpgv --keyring /usr/share/aura-kernel/trust/grub-trusted-key.gpg /boot/aura-initramfs-fallback.cpio.gz.sig /boot/aura-initramfs-fallback.cpio.gz >/dev/null
 test -s /boot/grub/aura-grub.cfg.new
 test -s /boot/grub/aura-grub.cfg.sig.new
-gpgv --keyring /usr/share/aura-kernel/secureboot/grub-trusted-key.gpg /boot/grub/aura-grub.cfg.sig.new /boot/grub/aura-grub.cfg.new >/dev/null
+gpgv --keyring /usr/share/aura-kernel/trust/grub-trusted-key.gpg /boot/grub/aura-grub.cfg.sig.new /boot/grub/aura-grub.cfg.new >/dev/null
 grep -Fq 'set timeout=45' /boot/grub/aura-grub.cfg.new
 grep -Fq 'root=UUID=00000000-0000-4000-8000-000000000000' /boot/grub/aura-grub.cfg.new
 mv -f /boot/grub/aura-grub.cfg.new /boot/grub/aura-grub.cfg
@@ -469,7 +469,7 @@ findmnt -n -o SOURCE,FSTYPE,UUID /
 echo "--- installed signed GRUB menu ---"
 sed -n '1,180p' /boot/grub/aura-grub.cfg
 echo "--- installed menu signature ---"
-gpgv --keyring /usr/share/aura-kernel/secureboot/grub-trusted-key.gpg /boot/grub/aura-grub.cfg.sig /boot/grub/aura-grub.cfg
+gpgv --keyring /usr/share/aura-kernel/trust/grub-trusted-key.gpg /boot/grub/aura-grub.cfg.sig /boot/grub/aura-grub.cfg
 echo "--- expected failure argument ---"
 grep -F 'root=UUID=00000000-0000-4000-8000-000000000000' /boot/grub/aura-grub.cfg || true
 echo "--- EFI boot entries ---"
@@ -510,9 +510,9 @@ cmp -s /boot/vmlinuz-aura-current "/boot/vmlinuz-aura-$old"
 cmp -s /boot/vmlinuz-aura-current.sig "/boot/vmlinuz-aura-$old.sig"
 cmp -s /boot/aura-initramfs-current.cpio.gz "/boot/aura-initramfs-$old.cpio.gz"
 cmp -s /boot/aura-initramfs-current.cpio.gz.sig "/boot/aura-initramfs-$old.cpio.gz.sig"
-gpgv --keyring /usr/share/aura-kernel/secureboot/grub-trusted-key.gpg /boot/grub/aura-grub.cfg.sig /boot/grub/aura-grub.cfg >/dev/null
-gpgv --keyring /usr/share/aura-kernel/secureboot/grub-trusted-key.gpg /boot/vmlinuz-aura-current.sig /boot/vmlinuz-aura-current >/dev/null
-gpgv --keyring /usr/share/aura-kernel/secureboot/grub-trusted-key.gpg /boot/aura-initramfs-current.cpio.gz.sig /boot/aura-initramfs-current.cpio.gz >/dev/null
+gpgv --keyring /usr/share/aura-kernel/trust/grub-trusted-key.gpg /boot/grub/aura-grub.cfg.sig /boot/grub/aura-grub.cfg >/dev/null
+gpgv --keyring /usr/share/aura-kernel/trust/grub-trusted-key.gpg /boot/vmlinuz-aura-current.sig /boot/vmlinuz-aura-current >/dev/null
+gpgv --keyring /usr/share/aura-kernel/trust/grub-trusted-key.gpg /boot/aura-initramfs-current.cpio.gz.sig /boot/aura-initramfs-current.cpio.gz >/dev/null
 before="$(cat /var/lib/aura-kernel/secureboot-grubenv-before)"
 if [ -e /boot/grub/grubenv ]; then
   after="$(sha256sum /boot/grub/grubenv | awk '{{print $1}}')"
@@ -659,8 +659,8 @@ if [ "{int(args.secure_boot)}" = 1 ]; then
   cmp -s /boot/vmlinuz-aura-current.sig "/boot/vmlinuz-aura-$old.sig"
   cmp -s /boot/aura-initramfs-current.cpio.gz "/boot/aura-initramfs-$old.cpio.gz"
   cmp -s /boot/aura-initramfs-current.cpio.gz.sig "/boot/aura-initramfs-$old.cpio.gz.sig"
-  gpgv --keyring /usr/share/aura-kernel/secureboot/grub-trusted-key.gpg /boot/vmlinuz-aura-current.sig /boot/vmlinuz-aura-current >/dev/null
-  gpgv --keyring /usr/share/aura-kernel/secureboot/grub-trusted-key.gpg /boot/aura-initramfs-current.cpio.gz.sig /boot/aura-initramfs-current.cpio.gz >/dev/null
+  gpgv --keyring /usr/share/aura-kernel/trust/grub-trusted-key.gpg /boot/vmlinuz-aura-current.sig /boot/vmlinuz-aura-current >/dev/null
+  gpgv --keyring /usr/share/aura-kernel/trust/grub-trusted-key.gpg /boot/aura-initramfs-current.cpio.gz.sig /boot/aura-initramfs-current.cpio.gz >/dev/null
 else
   rollback_candidate="$candidate-rollback-test"
   test "$(cat /usr/share/aura-kernel/current-version)" = "$rollback_candidate"
