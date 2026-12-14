@@ -735,7 +735,7 @@ def run_installed_boot(
             "&& test -s /boot/aura-initramfs-current.cpio.gz.sig "
             "&& test -s /boot/aura-initramfs-fallback.cpio.gz "
             "&& test -s /boot/aura-initramfs-fallback.cpio.gz.sig "
-            "&& test -s /usr/share/aura-kernel/secureboot/grub-trusted-key.gpg; "
+            "&& test -s /usr/share/aura-kernel/trust/grub-trusted-key.gpg; "
             "else grep -Eq \"^[[:space:]]*initrd[[:space:]]+/boot/aura-initramfs-[^ ]+\\.cpio\\.gz$\" /boot/grub/grub.cfg; fi"
         )
     )
