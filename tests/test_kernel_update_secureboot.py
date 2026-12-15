@@ -7,7 +7,11 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 
-from kernel_update_secureboot import INVALID_ROOT_UUID, rewrite_failure_menu  # noqa: E402
+from kernel_update_secureboot import (  # noqa: E402
+    FAILURE_MENU_TIMEOUT,
+    INVALID_ROOT_UUID,
+    rewrite_failure_menu,
+)
 
 
 class SecureBootFailureMenuTests(unittest.TestCase):
@@ -31,7 +35,7 @@ menuentry 'Aura OS (fallback)' --unrestricted {
     def test_only_current_entry_is_made_unbootable(self) -> None:
         result = rewrite_failure_menu(self.menu)
         current, fallback = result.split("menuentry 'Aura OS (fallback)'", 1)
-        self.assertIn("set timeout=45", result)
+        self.assertIn(f"set timeout={FAILURE_MENU_TIMEOUT}", result)
         self.assertIn("probe --set=root_uuid --fs-uuid ($root)", current)
         self.assertIn(f"root=UUID={INVALID_ROOT_UUID}", current)
         self.assertNotIn("root=UUID=$root_uuid", current)

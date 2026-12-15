@@ -154,6 +154,16 @@ def qemu_profile(
             "-device",
             "virtio-net-device,netdev=auranet",
         ]
+        if monitor_socket is not None:
+            # The AArch64 virt machine has no implicit PS/2 keyboard. Provide
+            # a firmware-visible USB keyboard so QEMU monitor sendkey events
+            # can select the signed GRUB fallback entry.
+            args += [
+                "-device",
+                "qemu-xhci,id=usb",
+                "-device",
+                "usb-kbd,bus=usb.0",
+            ]
         if iso is not None:
             args += [
                 "-device",

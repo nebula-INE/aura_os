@@ -333,11 +333,11 @@ gpgv --keyring /usr/share/aura-kernel/trust/grub-trusted-key.gpg /boot/aura-init
 test -s /boot/grub/aura-grub.cfg.new
 test -s /boot/grub/aura-grub.cfg.sig.new
 gpgv --keyring /usr/share/aura-kernel/trust/grub-trusted-key.gpg /boot/grub/aura-grub.cfg.sig.new /boot/grub/aura-grub.cfg.new >/dev/null
-grep -Fq 'set timeout=45' /boot/grub/aura-grub.cfg.new
+grep -Fq 'set timeout=120' /boot/grub/aura-grub.cfg.new
 grep -Fq 'root=UUID=00000000-0000-4000-8000-000000000000' /boot/grub/aura-grub.cfg.new
 mv -f /boot/grub/aura-grub.cfg.new /boot/grub/aura-grub.cfg
 mv -f /boot/grub/aura-grub.cfg.sig.new /boot/grub/aura-grub.cfg.sig
-grep -Fq 'set timeout=45' /boot/grub/aura-grub.cfg
+grep -Fq 'set timeout=120' /boot/grub/aura-grub.cfg
 grep -Fq 'root=UUID=00000000-0000-4000-8000-000000000000' /boot/grub/aura-grub.cfg
 sync
 if [ -e /boot/grub/grubenv ]; then
@@ -518,9 +518,10 @@ echo AURA_SECUREBOOT_UNEXPECTED_LOGIN_DIAGNOSTICS_END
                         monitor_socket=fallback_monitor_socket,
                     )
                     monitor = QemuMonitor(fallback_monitor_socket)
-                    # Allow UEFI and the signed GRUB menu to initialize before
-                    # navigating to the third entry (Aura OS fallback).
-                    time.sleep(30)
+                    # Give AAVMF time to enumerate the USB keyboard and reach
+                    # the signed GRUB menu. Its 120-second timeout leaves ample
+                    # time to navigate even on a slow TCG runner.
+                    time.sleep(60)
                     monitor.command("sendkey down")
                     time.sleep(0.25)
                     monitor.command("sendkey down")

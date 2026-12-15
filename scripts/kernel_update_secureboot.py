@@ -8,6 +8,7 @@ from pathlib import Path
 
 
 INVALID_ROOT_UUID = "00000000-0000-4000-8000-000000000000"
+FAILURE_MENU_TIMEOUT = 120
 
 
 def rewrite_failure_menu(menu: str) -> str:
@@ -15,7 +16,7 @@ def rewrite_failure_menu(menu: str) -> str:
     timeout_line = "set timeout=5"
     if menu.count(timeout_line) != 1:
         raise ValueError("expected exactly one five-second GRUB menu timeout")
-    menu = menu.replace(timeout_line, "set timeout=45", 1)
+    menu = menu.replace(timeout_line, f"set timeout={FAILURE_MENU_TIMEOUT}", 1)
 
     entry_start = menu.find("menuentry 'Aura OS (current)'")
     if entry_start < 0:
