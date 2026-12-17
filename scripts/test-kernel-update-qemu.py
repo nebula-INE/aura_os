@@ -138,37 +138,47 @@ def write_guest_base64_file(
     destination: str,
     payload: str,
 ) -> None:
-    """Transfer a base64 file in short TTY-safe lines and decode it as root."""
+    """Transfer a base64 file via an unprivileged TTY staging file.
+
+    The payload is first written by the logged-in test user to /tmp. A separate
+    sudo command then decodes it into /boot atomically. Keeping the payload
+    stream outside sudo avoids sudo -S competing with the base64 decoder for
+    the same PTY stdin, which can stall on consecutive transfers.
+    """
     if not payload or re.fullmatch(r"[A-Za-z0-9+/=]+", payload) is None:
         raise ValueError("guest file payload must be non-empty base64 text")
+
+    staged_path = f"/tmp/aura-kernel-update-{os.getpid()}-{Path(destination).name}.b64"
+    quoted_staged = shlex.quote(staged_path)
     quoted_destination = shlex.quote(destination)
-    command = (
-        "sudo -k && sudo -S -p 'AURA_KERNEL_UPDATE_SUDO_PASSWORD:' "
-        "sh -eu -c "
-        + shlex.quote(
-            f"umask 077; base64 --decode > {quoted_destination}; "
-            f"chmod 0644 {quoted_destination}"
-        )
-        + "; status=$?; printf '\\nAURA_BASE64_FILE_WRITTEN:%s\\n' \"$status\""
-    )
+    quoted_destination_tmp = shlex.quote(f"{destination}.tmp")
+
     _disable_terminal_echo(child)
-    child.sendline(command)
-    child.expect("AURA_KERNEL_UPDATE_SUDO_PASSWORD:", timeout=30)
-    child.sendline(PASSWORD)
-    # Keep each canonical-input line far below the usual 4096-byte TTY limit.
+    child.sendline(f"umask 077; cat > {quoted_staged}")
+    # Keep every line far below the usual 4096-byte canonical TTY limit.
     for offset in range(0, len(payload), 76):
         child.sendline(payload[offset : offset + 76])
     child.sendcontrol("d")
-    child.expect(r"AURA_BASE64_FILE_WRITTEN:(\d+)", timeout=90)
-    status = int(child.match.group(1))
     child.expect(r"[$#] ", timeout=60)
     _restore_terminal_echo(child)
-    if status != 0:
-        raise RuntimeError(
-            f"guest could not write the Secure Boot test payload: {destination} "
-            f"(exit status {status})"
-        )
 
+    install_script = f"""set -eu
+staged={quoted_staged}
+destination_tmp={quoted_destination_tmp}
+trap 'rm -f "$staged" "$destination_tmp"' EXIT HUP INT TERM
+test -s "$staged"
+base64 --decode "$staged" > "$destination_tmp"
+chmod 0644 "$destination_tmp"
+mv -f "$destination_tmp" {quoted_destination}
+rm -f "$staged"
+trap - EXIT HUP INT TERM
+"""
+    run_sudo_script(
+        child,
+        install_script,
+        "AURA_BASE64_FILE_WRITTEN",
+        timeout=90,
+    )
 
 def start_repository_server(repository: Path) -> tuple[http.server.ThreadingHTTPServer, int]:
     class QuietHandler(http.server.SimpleHTTPRequestHandler):
@@ -697,7 +707,8 @@ else
   cmp -s "/boot/vmlinuz-aura-$rollback_candidate" "/boot/vmlinuz-aura-$candidate"
   grub_state="$(grub-editenv /boot/grub/grubenv list)"
   printf '%s\\n' "$grub_state" | grep -Fx "saved_entry=aura-$old" >/dev/null
-  if printf '%s\\n' "$grub_state" | grep -q '^next_entry='; then
+  next_entry="$(printf '%s\\n' "$grub_state" | sed -n 's/^next_entry=//p')"
+  if [ -n "$next_entry" ]; then
     echo "GRUB did not consume the failed one-shot candidate entry" >&2
     exit 1
   fi
