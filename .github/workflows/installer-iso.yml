@@ -111,6 +111,7 @@ on:
       - "scripts/verify_base_rootfs.py"
       - "scripts/verify_aarch64_efi_image.py"
       - "tests/test_installer_contract.py"
+      - "tests/test_installer_release_workflow.py"
       - "tests/test_offline_diagnose.py"
       - "tests/test_hardware_report.py"
       - "docs/physical-device-validation.md"
