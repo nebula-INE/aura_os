@@ -51,6 +51,7 @@ on:
       - "scripts/verify_base_rootfs.py"
       - "scripts/verify_aarch64_efi_image.py"
       - "tests/test_installer_contract.py"
+      - "tests/test_installer_release_workflow.py"
       - "tests/test_offline_diagnose.py"
       - "tests/test_hardware_report.py"
       - "docs/physical-device-validation.md"
@@ -182,6 +183,7 @@ jobs:
           python3 -m py_compile scripts/test-installer-qemu.py scripts/test-kernel-update-qemu.py scripts/kernel_update_secureboot.py
           python3 -m unittest discover -s tests -p 'test_kernel_update_secureboot.py' -v
           python3 -m unittest discover -s tests -p 'test_installer_contract.py' -v
+          python3 -m unittest discover -s tests -p 'test_installer_release_workflow.py' -v
           python3 -m unittest discover -s tests -p 'test_offline_diagnose.py' -v
           python3 -m unittest discover -s tests -p 'test_hardware_report.py' -v
           python3 -m unittest discover -s tests -p 'test_installer_signing.py' -v
@@ -549,6 +551,96 @@ jobs:
           rm -rf "$RUNNER_TEMP/aura-grub-signing"
           rm -rf "$RUNNER_TEMP/aura-qemu-secureboot"
           rm -rf "$RUNNER_TEMP/aura-kernel-update-test-key"
+
+  create-draft-installation-release:
+    name: Create verified draft installation release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs:
+      - install-and-boot
+      - publish-kernel-apt-repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - name: Download all architecture installer artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: aura-os-installer-*
+          path: ${{ runner.temp }}/aura-installation-release
+          merge-multiple: false
+
+      - name: Re-verify every release ISO and prepare assets
+        id: verify-release-assets
+        env:
+          RELEASE_ROOT: ${{ runner.temp }}/aura-installation-release
+        run: |
+          set -euo pipefail
+          release_files=()
+          for arch in x86_64 aarch64 riscv64; do
+            mapfile -t iso_matches < <(find "$RELEASE_ROOT/aura-os-installer-$arch" -type f -name "aura-os-$arch-uefi.iso" -print)
+            [[ "${#iso_matches[@]}" -eq 1 ]] || {
+              echo "error: expected exactly one installable ISO for $arch; found ${#iso_matches[@]}." >&2
+              exit 1
+            }
+            iso="${iso_matches[0]}"
+            for suffix in .sha256 .sha256.sig .pub .pub.fingerprint .provenance.json .eltorito.txt; do
+              [[ -s "${iso}${suffix}" ]] || {
+                echo "error: required release sidecar is missing: ${iso}${suffix}" >&2
+                exit 1
+              }
+              release_files+=("${iso}${suffix}")
+            done
+            openssl pkeyutl -verify -pubin -inkey "${iso}.pub" \
+              -rawin -in "${iso}.sha256" -sigfile "${iso}.sha256.sig"
+            (cd "$(dirname "$iso")" && sha256sum --check "$(basename "$iso").sha256")
+            expected_fingerprint="$(openssl pkey -pubin -in "${iso}.pub" -outform DER | sha256sum | awk '{print $1}')"
+            actual_fingerprint="$(awk 'NR == 1 {print $1}' "${iso}.pub.fingerprint")"
+            [[ "$actual_fingerprint" == "$expected_fingerprint" ]] || {
+              echo "error: release-key fingerprint mismatch for $arch." >&2
+              exit 1
+            }
+            release_files+=("$iso")
+          done
+          {
+            printf 'Verified all three installable ISO payloads and their detached signatures.\n'
+            printf 'Release assets: %s files.\n' "${#release_files[@]}"
+          } >> "$GITHUB_STEP_SUMMARY"
+          printf 'release_asset_count=%s\n' "${#release_files[@]}" >> "$GITHUB_OUTPUT"
+          printf '%s\n' "${release_files[@]}" > "$RUNNER_TEMP/aura-release-assets.txt"
+
+      - name: Create draft GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mapfile -t release_files < "$RUNNER_TEMP/aura-release-assets.txt"
+          notes="$RUNNER_TEMP/aura-release-notes.md"
+          cat > "$notes" <<'EOF'
+          ## Aura OS installation media
+
+          This draft contains verified, architecture-specific UEFI installation images for x86-64, AArch64, and RISC-V RV64GC. The release job runs only after all three installer/QEMU jobs and the signed kernel APT repository publication have succeeded.
+
+          ### Included assets
+
+          Each architecture includes the installable ISO, SHA-256 checksum, detached Ed25519 signature, public key, public-key fingerprint, build provenance, and El Torito inspection report.
+
+          ### Validation boundary
+
+          - Install-to-disk, ISO removal, installed-system boot, first-user login, network checks, Recovery Center, and kernel-update recovery are exercised in QEMU.
+          - Firmware-enforced owner-key Secure Boot is exercised in QEMU for x86-64 and AArch64. The installed RISC-V Secure Boot chain is not yet supported.
+          - QEMU success does not establish compatibility with physical laptops, boards, GPUs, Wi-Fi, audio, suspend, or resume.
+
+          ### Before publishing this draft
+
+          Independently obtain and verify the release public-key fingerprint through a trusted channel separate from these assets. Complete the physical-device validation and review the documented support limitations before changing this draft to a public release. Do not treat the included public key and fingerprint as an independent trust source.
+          EOF
+          gh release create "$GITHUB_REF_NAME" \
+            --draft \
+            --verify-tag \
+            --title "Aura OS $GITHUB_REF_NAME" \
+            --notes-file "$notes" \
+            "${release_files[@]}"
 
   publish-kernel-apt-repository:
     name: Publish signed Aura kernel APT repository
