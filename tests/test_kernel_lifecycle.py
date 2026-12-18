@@ -93,7 +93,7 @@ class KernelLifecycleTests(unittest.TestCase):
         secureboot = self.root / "etc/aura-kernel"
         secureboot.mkdir(parents=True, exist_ok=True)
         (secureboot / "secureboot").write_text("enabled\n", encoding="ascii")
-        trust = self.root / "usr/share/aura-kernel/secureboot/grub-trusted-key.gpg"
+        trust = self.root / "usr/share/aura-kernel/trust/grub-trusted-key.gpg"
         trust.parent.mkdir(parents=True, exist_ok=True)
         trust.write_bytes(b"test public key")
         menu = self.root / "boot/grub/aura-grub.cfg"

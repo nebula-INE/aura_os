@@ -8,6 +8,7 @@ import base64
 import functools
 import http.server
 import os
+import re
 import runpy
 import shlex
 import subprocess
@@ -95,6 +96,16 @@ def login(child: pexpect.spawn, *, timeout: int = 360) -> None:
     child.expect(r"[$#] ", timeout=90)
 
 
+def _disable_terminal_echo(child: pexpect.spawn) -> None:
+    child.sendline("stty -echo")
+    child.expect(r"[$#] ", timeout=30)
+
+
+def _restore_terminal_echo(child: pexpect.spawn) -> None:
+    child.sendline("stty echo")
+    child.expect(r"[$#] ", timeout=30)
+
+
 def run_sudo_script(
     child: pexpect.spawn,
     script: str,
@@ -102,16 +113,72 @@ def run_sudo_script(
     *,
     timeout: int,
 ) -> None:
+    # Disable line echo before sending the command: otherwise pexpect can
+    # mistake the marker embedded in the echoed command for script output.
+    _disable_terminal_echo(child)
     command = (
-        "sudo -S -p 'AURA_KERNEL_UPDATE_SUDO_PASSWORD:' sh -eu -c "
+        "sudo -k && sudo -S -p 'AURA_KERNEL_UPDATE_SUDO_PASSWORD:' "
+        "sh -eu -c "
         + shlex.quote(script)
+        + f"; status=$?; printf '\\n{marker}:%s\\n' \"$status\""
     )
     child.sendline(command)
     child.expect("AURA_KERNEL_UPDATE_SUDO_PASSWORD:", timeout=30)
     child.sendline(PASSWORD)
-    child.expect(marker, timeout=timeout)
+    child.expect(rf"{re.escape(marker)}:(\d+)", timeout=timeout)
+    status = int(child.match.group(1))
     child.expect(r"[$#] ", timeout=60)
+    _restore_terminal_echo(child)
+    if status != 0:
+        raise RuntimeError(f"guest script failed with exit status {status}: {marker}")
 
+
+def write_guest_base64_file(
+    child: pexpect.spawn,
+    destination: str,
+    payload: str,
+) -> None:
+    """Transfer a base64 file via an unprivileged TTY staging file.
+
+    The payload is first written by the logged-in test user to /tmp. A separate
+    sudo command then decodes it into /boot atomically. Keeping the payload
+    stream outside sudo avoids sudo -S competing with the base64 decoder for
+    the same PTY stdin, which can stall on consecutive transfers.
+    """
+    if not payload or re.fullmatch(r"[A-Za-z0-9+/=]+", payload) is None:
+        raise ValueError("guest file payload must be non-empty base64 text")
+
+    staged_path = f"/tmp/aura-kernel-update-{os.getpid()}-{Path(destination).name}.b64"
+    quoted_staged = shlex.quote(staged_path)
+    quoted_destination = shlex.quote(destination)
+    quoted_destination_tmp = shlex.quote(f"{destination}.tmp")
+
+    _disable_terminal_echo(child)
+    child.sendline(f"umask 077; cat > {quoted_staged}")
+    # Keep every line far below the usual 4096-byte canonical TTY limit.
+    for offset in range(0, len(payload), 76):
+        child.sendline(payload[offset : offset + 76])
+    child.sendcontrol("d")
+    child.expect(r"[$#] ", timeout=60)
+    _restore_terminal_echo(child)
+
+    install_script = f"""set -eu
+staged={quoted_staged}
+destination_tmp={quoted_destination_tmp}
+trap 'rm -f "$staged" "$destination_tmp"' EXIT HUP INT TERM
+test -s "$staged"
+base64 --decode "$staged" > "$destination_tmp"
+chmod 0644 "$destination_tmp"
+mv -f "$destination_tmp" {quoted_destination}
+rm -f "$staged"
+trap - EXIT HUP INT TERM
+"""
+    run_sudo_script(
+        child,
+        install_script,
+        "AURA_BASE64_FILE_WRITTEN",
+        timeout=90,
+    )
 
 def start_repository_server(repository: Path) -> tuple[http.server.ThreadingHTTPServer, int]:
     class QuietHandler(http.server.SimpleHTTPRequestHandler):
@@ -250,6 +317,12 @@ echo "AURA_KERNEL_APT_UPDATE_STAGED old=$old_version new=$new_version"
                     # signed test menu whose current entry requests a nonexistent
                     # root UUID. The fallback entry remains byte-for-byte unchanged.
                     menu_payload, signature_payload = signed_failure_menu(args.arch, log_dir)
+                    write_guest_base64_file(
+                        child, "/boot/grub/aura-grub.cfg.new", menu_payload
+                    )
+                    write_guest_base64_file(
+                        child, "/boot/grub/aura-grub.cfg.sig.new", signature_payload
+                    )
                     failure_script = f"""set -eu
 candidate={shlex.quote(candidate_release)}
 old="$(cat /var/lib/aura-kernel/known-good)"
@@ -263,17 +336,20 @@ test -s /boot/vmlinuz-aura-fallback
 test -s /boot/vmlinuz-aura-fallback.sig
 test -s /boot/aura-initramfs-fallback.cpio.gz
 test -s /boot/aura-initramfs-fallback.cpio.gz.sig
-gpgv --keyring /usr/share/aura-kernel/secureboot/grub-trusted-key.gpg /boot/vmlinuz-aura-current.sig /boot/vmlinuz-aura-current >/dev/null
-gpgv --keyring /usr/share/aura-kernel/secureboot/grub-trusted-key.gpg /boot/aura-initramfs-current.cpio.gz.sig /boot/aura-initramfs-current.cpio.gz >/dev/null
-gpgv --keyring /usr/share/aura-kernel/secureboot/grub-trusted-key.gpg /boot/vmlinuz-aura-fallback.sig /boot/vmlinuz-aura-fallback >/dev/null
-gpgv --keyring /usr/share/aura-kernel/secureboot/grub-trusted-key.gpg /boot/aura-initramfs-fallback.cpio.gz.sig /boot/aura-initramfs-fallback.cpio.gz >/dev/null
-printf '%s' {shlex.quote(menu_payload)} | base64 --decode > /boot/grub/aura-grub.cfg.new
-printf '%s' {shlex.quote(signature_payload)} | base64 --decode > /boot/grub/aura-grub.cfg.sig.new
-gpgv --keyring /usr/share/aura-kernel/secureboot/grub-trusted-key.gpg /boot/grub/aura-grub.cfg.sig.new /boot/grub/aura-grub.cfg.new >/dev/null
-grep -Fq 'set timeout=45' /boot/grub/aura-grub.cfg.new
-grep -Fq 'set root_uuid=00000000-0000-4000-8000-000000000000' /boot/grub/aura-grub.cfg.new
+gpgv --keyring /usr/share/aura-kernel/trust/grub-trusted-key.gpg /boot/vmlinuz-aura-current.sig /boot/vmlinuz-aura-current >/dev/null
+gpgv --keyring /usr/share/aura-kernel/trust/grub-trusted-key.gpg /boot/aura-initramfs-current.cpio.gz.sig /boot/aura-initramfs-current.cpio.gz >/dev/null
+gpgv --keyring /usr/share/aura-kernel/trust/grub-trusted-key.gpg /boot/vmlinuz-aura-fallback.sig /boot/vmlinuz-aura-fallback >/dev/null
+gpgv --keyring /usr/share/aura-kernel/trust/grub-trusted-key.gpg /boot/aura-initramfs-fallback.cpio.gz.sig /boot/aura-initramfs-fallback.cpio.gz >/dev/null
+test -s /boot/grub/aura-grub.cfg.new
+test -s /boot/grub/aura-grub.cfg.sig.new
+gpgv --keyring /usr/share/aura-kernel/trust/grub-trusted-key.gpg /boot/grub/aura-grub.cfg.sig.new /boot/grub/aura-grub.cfg.new >/dev/null
+grep -Fq 'set timeout=120' /boot/grub/aura-grub.cfg.new
+grep -Fq 'root=UUID=00000000-0000-4000-8000-000000000000' /boot/grub/aura-grub.cfg.new
 mv -f /boot/grub/aura-grub.cfg.new /boot/grub/aura-grub.cfg
 mv -f /boot/grub/aura-grub.cfg.sig.new /boot/grub/aura-grub.cfg.sig
+grep -Fq 'set timeout=120' /boot/grub/aura-grub.cfg
+grep -Fq 'root=UUID=00000000-0000-4000-8000-000000000000' /boot/grub/aura-grub.cfg
+sync
 if [ -e /boot/grub/grubenv ]; then
   sha256sum /boot/grub/grubenv | awk '{{print $1}}'
 else
@@ -364,16 +440,98 @@ echo AURA_KERNEL_APT_CANDIDATE_FAILURE_INJECTED
                 monitor = None
                 try:
                     monitor = QemuMonitor(monitor_socket)
-                    # The test menu has a 45-second timeout, so this delay lets
-                    # OVMF/AAVMF reach the real GRUB menu without racing firmware.
-                    time.sleep(8)
-                    monitor.command("sendkey ret")
-                    failed_child.expect(
-                        "ERROR: no ext4 block device matched root=UUID after 10 seconds",
+                    # The signed test menu defaults to the deliberately broken
+                    # current entry. Let GRUB's timeout select it automatically;
+                    # sending Enter here can race slow OVMF/AAVMF startup.
+                    failed_boot_result = failed_child.expect(
+                        [
+                            "ERROR: no ext4 block device matched root=UUID after 10 seconds",
+                            "aura-os login:",
+                            "Kernel panic",
+                            pexpect.EOF,
+                        ],
                         timeout=240,
                     )
-                    monitor.command("system_reset")
-                    time.sleep(8)
+                    if failed_boot_result != 0:
+                        reasons = {
+                            1: "unexpectedly reached the login prompt",
+                            2: "panicked instead of reporting the invalid root UUID",
+                            3: "exited before reporting the invalid root UUID",
+                        }
+                        if failed_boot_result == 1:
+                            # Preserve the unexpected successful boot as evidence.
+                            # The serial log now records the exact kernel command
+                            # line, mounted root UUID, signed menu contents and EFI
+                            # boot entries so we can distinguish a stale menu from
+                            # a firmware boot-path bypass.
+                            failed_child.sendline(USERNAME)
+                            failed_child.expect(r"Password:\s*", timeout=60)
+                            failed_child.sendline(PASSWORD)
+                            failed_child.expect(r"[$#] ", timeout=90)
+                            diagnostic_script = """set -eu
+echo AURA_SECUREBOOT_UNEXPECTED_LOGIN_DIAGNOSTICS_BEGIN
+echo "--- running kernel ---"
+uname -a
+echo "--- actual kernel command line ---"
+cat /proc/cmdline
+echo "--- mounted root filesystem ---"
+findmnt -n -o SOURCE,FSTYPE,UUID /
+echo "--- installed signed GRUB menu ---"
+sed -n '1,180p' /boot/grub/aura-grub.cfg
+echo "--- installed menu signature ---"
+gpgv --keyring /usr/share/aura-kernel/trust/grub-trusted-key.gpg /boot/grub/aura-grub.cfg.sig /boot/grub/aura-grub.cfg
+echo "--- expected failure argument ---"
+grep -F 'root=UUID=00000000-0000-4000-8000-000000000000' /boot/grub/aura-grub.cfg || true
+echo "--- EFI boot entries ---"
+if command -v efibootmgr >/dev/null 2>&1; then efibootmgr -v || true; else echo efibootmgr-unavailable; fi
+echo "--- EFI loader files ---"
+find /boot/efi/EFI -maxdepth 3 -type f -printf '%p\\n' 2>/dev/null | sort || true
+echo AURA_SECUREBOOT_UNEXPECTED_LOGIN_DIAGNOSTICS_END
+"""
+                            run_sudo_script(
+                                failed_child,
+                                diagnostic_script,
+                                "AURA_SECUREBOOT_UNEXPECTED_LOGIN_DIAGNOSTICS_END",
+                                timeout=60,
+                            )
+                        raise RuntimeError(
+                            f"{args.arch} Secure Boot failure injection "
+                            f"{reasons[failed_boot_result]}; diagnostic guest state "
+                            f"was captured in {failure_log}"
+                        )
+                    # The deliberately invalid root UUID makes the initramfs
+                    # terminate. With QEMU's -no-reboot policy, some firmware
+                    # targets exit the VM instead of remaining available for a
+                    # monitor reset. Always start a clean guest process for the
+                    # fallback selection; this also avoids sending keys to a
+                    # dead monitor after an initramfs panic.
+                    monitor.close()
+                    monitor = None
+                    if failed_child.isalive():
+                        failed_child.close(force=True)
+                    if failed_child.logfile:
+                        failed_child.logfile.close()
+                    fallback_log = log_dir / f"aura-{args.arch}-secureboot-grub-fallback.log"
+                    fallback_monitor_socket = (
+                        Path(os.environ.get("RUNNER_TEMP", "/tmp"))
+                        / f"aura-{args.arch}-{os.getpid()}-fallback.monitor"
+                    )
+                    fallback_monitor_socket.unlink(missing_ok=True)
+                    failed_child = spawn_qemu(
+                        args.arch,
+                        disk,
+                        vars_template,
+                        iso=None,
+                        log_path=fallback_log,
+                        timeout=480,
+                        secure_boot=True,
+                        monitor_socket=fallback_monitor_socket,
+                    )
+                    monitor = QemuMonitor(fallback_monitor_socket)
+                    # Give AAVMF time to enumerate the USB keyboard and reach
+                    # the signed GRUB menu. Its 120-second timeout leaves ample
+                    # time to navigate even on a slow TCG runner.
+                    time.sleep(60)
                     monitor.command("sendkey down")
                     time.sleep(0.25)
                     monitor.command("sendkey down")
@@ -391,9 +549,9 @@ cmp -s /boot/vmlinuz-aura-current "/boot/vmlinuz-aura-$old"
 cmp -s /boot/vmlinuz-aura-current.sig "/boot/vmlinuz-aura-$old.sig"
 cmp -s /boot/aura-initramfs-current.cpio.gz "/boot/aura-initramfs-$old.cpio.gz"
 cmp -s /boot/aura-initramfs-current.cpio.gz.sig "/boot/aura-initramfs-$old.cpio.gz.sig"
-gpgv --keyring /usr/share/aura-kernel/secureboot/grub-trusted-key.gpg /boot/grub/aura-grub.cfg.sig /boot/grub/aura-grub.cfg >/dev/null
-gpgv --keyring /usr/share/aura-kernel/secureboot/grub-trusted-key.gpg /boot/vmlinuz-aura-current.sig /boot/vmlinuz-aura-current >/dev/null
-gpgv --keyring /usr/share/aura-kernel/secureboot/grub-trusted-key.gpg /boot/aura-initramfs-current.cpio.gz.sig /boot/aura-initramfs-current.cpio.gz >/dev/null
+gpgv --keyring /usr/share/aura-kernel/trust/grub-trusted-key.gpg /boot/grub/aura-grub.cfg.sig /boot/grub/aura-grub.cfg >/dev/null
+gpgv --keyring /usr/share/aura-kernel/trust/grub-trusted-key.gpg /boot/vmlinuz-aura-current.sig /boot/vmlinuz-aura-current >/dev/null
+gpgv --keyring /usr/share/aura-kernel/trust/grub-trusted-key.gpg /boot/aura-initramfs-current.cpio.gz.sig /boot/aura-initramfs-current.cpio.gz >/dev/null
 before="$(cat /var/lib/aura-kernel/secureboot-grubenv-before)"
 if [ -e /boot/grub/grubenv ]; then
   after="$(sha256sum /boot/grub/grubenv | awk '{{print $1}}')"
@@ -540,8 +698,8 @@ if [ "{int(args.secure_boot)}" = 1 ]; then
   cmp -s /boot/vmlinuz-aura-current.sig "/boot/vmlinuz-aura-$old.sig"
   cmp -s /boot/aura-initramfs-current.cpio.gz "/boot/aura-initramfs-$old.cpio.gz"
   cmp -s /boot/aura-initramfs-current.cpio.gz.sig "/boot/aura-initramfs-$old.cpio.gz.sig"
-  gpgv --keyring /usr/share/aura-kernel/secureboot/grub-trusted-key.gpg /boot/vmlinuz-aura-current.sig /boot/vmlinuz-aura-current >/dev/null
-  gpgv --keyring /usr/share/aura-kernel/secureboot/grub-trusted-key.gpg /boot/aura-initramfs-current.cpio.gz.sig /boot/aura-initramfs-current.cpio.gz >/dev/null
+  gpgv --keyring /usr/share/aura-kernel/trust/grub-trusted-key.gpg /boot/vmlinuz-aura-current.sig /boot/vmlinuz-aura-current >/dev/null
+  gpgv --keyring /usr/share/aura-kernel/trust/grub-trusted-key.gpg /boot/aura-initramfs-current.cpio.gz.sig /boot/aura-initramfs-current.cpio.gz >/dev/null
 else
   rollback_candidate="$candidate-rollback-test"
   test "$(cat /usr/share/aura-kernel/current-version)" = "$rollback_candidate"
@@ -549,7 +707,8 @@ else
   cmp -s "/boot/vmlinuz-aura-$rollback_candidate" "/boot/vmlinuz-aura-$candidate"
   grub_state="$(grub-editenv /boot/grub/grubenv list)"
   printf '%s\\n' "$grub_state" | grep -Fx "saved_entry=aura-$old" >/dev/null
-  if printf '%s\\n' "$grub_state" | grep -q '^next_entry='; then
+  next_entry="$(printf '%s\\n' "$grub_state" | sed -n 's/^next_entry=//p')"
+  if [ -n "$next_entry" ]; then
     echo "GRUB did not consume the failed one-shot candidate entry" >&2
     exit 1
   fi
