@@ -44,6 +44,12 @@ class InstallerReleaseWorkflowTests(unittest.TestCase):
         self.assertIn("expected_fingerprint", job)
         self.assertIn("actual_fingerprint", job)
 
+    def test_release_workflow_is_triggered_by_push_and_pull_request_changes(self) -> None:
+        self.assertEqual(
+            self.workflow.count('tests/test_installer_release_workflow.py'),
+            3,
+        )
+
     def test_automatic_release_stays_draft_and_discloses_support_boundary(self) -> None:
         job = self.workflow.split("  create-draft-installation-release:", 1)[1].split(
             "  publish-kernel-apt-repository:", 1
