@@ -212,3 +212,42 @@ This verifies the selected backup against the selected target root UUID and
 architecture, including archive SHA-256, gzip and tar integrity, without
 mounting the target or backup read-write. A successful verification does not
 guarantee the physical storage will remain healthy during restore.
+
+## Draft GitHub releases
+
+A version tag (`v*`) starts the three-architecture installer build. After every
+architecture has passed install-to-disk and post-install QEMU validation, and
+the signed kernel APT repository has been published successfully, the workflow
+creates a **draft** GitHub Release. A failed architecture or failed APT
+publication prevents that draft from being created.
+
+The draft contains one ISO for each of x86-64, AArch64, and RV64GC, together
+with its SHA-256 file, detached Ed25519 signature, public key, public-key
+fingerprint, build provenance, and El Torito inspection report. Before
+publishing, the workflow independently rechecks all three detached signatures,
+checksums, and fingerprint sidecars.
+
+The release is deliberately left as a draft for human review. The public
+fingerprint must be obtained and checked through a trusted channel separate
+from the release assets. Review the physical-device support gaps and the
+architecture limitations before publication. In particular, the installed
+owner-key Secure Boot path is QEMU-validated for x86-64 and AArch64; the
+equivalent installed RISC-V Secure Boot path is not yet supported. Do not
+describe QEMU validation as universal hardware compatibility.
+
+To verify one downloaded image, replace the architecture name as appropriate:
+
+```sh
+openssl pkeyutl -verify -pubin \
+  -inkey aura-os-x86_64-uefi.iso.pub \
+  -rawin -in aura-os-x86_64-uefi.iso.sha256 \
+  -sigfile aura-os-x86_64-uefi.iso.sha256.sig
+sha256sum --check aura-os-x86_64-uefi.iso.sha256
+```
+
+Then calculate the public-key fingerprint and compare it with the independently
+published value, not merely the fingerprint file distributed beside the ISO:
+
+```sh
+openssl pkey -pubin -in aura-os-x86_64-uefi.iso.pub -outform DER | sha256sum
+```
