@@ -55,6 +55,7 @@ class InstallerReleaseWorkflowTests(unittest.TestCase):
             "  publish-kernel-apt-repository:", 1
         )[0]
         self.assertIn("gh release create", job)
+        self.assertIn('--repo "$GITHUB_REPOSITORY"', job)
         self.assertIn("--draft", job)
         self.assertIn("RISC-V Secure Boot chain is not yet supported", job)
         self.assertIn("physical-device validation", job)
