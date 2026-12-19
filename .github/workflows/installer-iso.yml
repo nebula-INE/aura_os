@@ -637,6 +637,7 @@ jobs:
           Independently obtain and verify the release public-key fingerprint through a trusted channel separate from these assets. Complete the physical-device validation and review the documented support limitations before changing this draft to a public release. Do not treat the included public key and fingerprint as an independent trust source.
           EOF
           gh release create "$GITHUB_REF_NAME" \
+            --repo "$GITHUB_REPOSITORY" \
             --draft \
             --verify-tag \
             --title "Aura OS $GITHUB_REF_NAME" \
