@@ -83,6 +83,10 @@ for command_name in lsblk sfdisk blockdev wipefs mkfs.ext4 blkid \
     command -v "$command_name" >/dev/null 2>&1 ||
         fail "required installer command is unavailable: $command_name"
 done
+if [ "$BOOT_MODE" != legacy-bios ]; then
+    command -v mkfs.fat >/dev/null 2>&1 ||
+        fail "required installer command is unavailable: mkfs.fat"
+fi
 
 [ -d /sys/class/block ] || fail "sysfs block-device inventory is unavailable."
 mkdir -p "$ROOT_MNT" "$ESP_MNT"
