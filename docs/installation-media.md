@@ -1,6 +1,6 @@
 # Aura OS installation media and boot validation
 
-Aura OS builds separate UEFI ISO images for x86-64, AArch64, and RV64GC. The repository now contains two distinct media paths:
+Aura OS builds separate UEFI ISO images for x86-64, AArch64, and RV64GC. A separate x86-64-only Legacy BIOS installer ISO is also being added. The repository contains these boot paths:
 
 - **Boot-validation prototype** — the original small initramfs menu used by the already-passed UEFI boot matrix.
 - **Installable-media implementation** — a Debian 13 installer initramfs, target-native Debian rootfs archive, installed-system kernel/initramfs payload, GPT/ESP/root deployment, and a QEMU install-then-boot test. The implementation is under review and is not a released installer until the new Actions matrix passes.
@@ -102,14 +102,26 @@ outside the installed-GRUB signature-enforcement scope.
 
 ## Support boundary
 
-The installer workflow validates three QEMU firmware profiles, but does not
-claim compatibility with every PC, ARM board, or RISC-V board. The signed
-installed GRUB path for x86-64/AArch64 is still a development preview:
-firmware Secure Boot with an enrolled owner key has not passed runtime tests.
-Secure Boot must remain disabled after installation until that gate passes.
-Legacy BIOS, Wi-Fi, graphics/desktop support, encryption, published signed
-APT kernel updates, automatic recovery from a hard kernel hang, and
-physical-device support require separate tests and release work.
+The installer workflow validates three UEFI QEMU firmware profiles, but does not
+claim compatibility with every PC, ARM board, or RISC-V board. A separate
+**x86-64 Legacy BIOS** ISO is built as
+`aura-os-x86_64-bios.iso`; it uses a GRUB `i386-pc` El Torito boot image and
+is tested under QEMU/SeaBIOS through the installer-ready prompt.
+
+When the installer is started in Legacy BIOS mode, it creates a GPT disk with
+a 2 MiB BIOS Boot Partition and an ext4 root partition. It installs GRUB
+`i386-pc` to the target disk. It does not create or mount an EFI System
+Partition. The existing UEFI path retains its GPT + 512 MiB FAT32 ESP + ext4
+layout.
+
+Legacy BIOS support is limited to x86-64. AArch64 and RV64GC remain on their
+existing firmware paths. Secure Boot remains UEFI-only and is never enabled
+or claimed for Legacy BIOS. The BIOS ISO currently has a SeaBIOS boot smoke
+test; install-to-disk followed by an installed-disk BIOS boot, and physical
+hardware validation, remain separate validation gates. Wi-Fi, graphics/
+desktop support, encryption, published signed APT kernel updates, and
+automatic recovery from a hard kernel hang also retain their existing
+limitations.
 
 
 ## Installed-system Recovery Mode
