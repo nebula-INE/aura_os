@@ -31,9 +31,9 @@ trap - EXIT HUP INT TERM
 
 mkdir -p "$OUTPUT_DIR"
 rm -rf "$STAGING_DIR"
-mkdir -p "$STAGING_DIR/boot/grub"
-cp "$ROOTFS_ARCHIVE" "$STAGING_DIR/rootfs-aura-base-x86_64.tar.gz"
-cp "$ROOTFS_CHECKSUM" "$STAGING_DIR/rootfs-aura-base-x86_64.tar.gz.sha256"
+mkdir -p "$STAGING_DIR/boot/grub" "$STAGING_DIR/rootfs"
+cp "$ROOTFS_ARCHIVE" "$STAGING_DIR/rootfs/aura-base-x86_64.tar.gz"
+cp "$ROOTFS_CHECKSUM" "$STAGING_DIR/rootfs/aura-base-x86_64.tar.gz.sha256"
 cp "$KERNEL_IMAGE_PACKAGE" "$STAGING_DIR/boot/aura-kernel-image-x86_64.deb"
 cp "$KERNEL_META_PACKAGE" "$STAGING_DIR/boot/aura-kernel-x86_64.deb"
 cp "$INSTALLER_KERNEL" "$STAGING_DIR/boot/vmlinuz-aura-installer"
