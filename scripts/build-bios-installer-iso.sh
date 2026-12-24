@@ -79,7 +79,7 @@ README
 
 OUTPUT_ISO="$OUTPUT_DIR/aura-os-x86_64-bios.iso"
 rm -f "$OUTPUT_ISO"
-grub-mkrescue --modules="biosdisk iso9660 search_fs_file linux" --output="$OUTPUT_ISO" "$STAGING_DIR"
+grub-mkrescue --output="$OUTPUT_ISO" "$STAGING_DIR"
 [[ -s "$OUTPUT_ISO" ]] || { echo "error: GRUB did not create the BIOS ISO." >&2; exit 1; }
 REPORT_FILE="$OUTPUT_ISO.eltorito.txt"
 xorriso -indev "$OUTPUT_ISO" -report_el_torito plain 2>&1 | tee "$REPORT_FILE"
