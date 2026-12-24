@@ -57,7 +57,7 @@ GRUB
 cp "$AURA_RELEASE_PUBLIC_KEY_FILE" "$STAGING_DIR/aura-release-signing.pub"
 (
   cd "$STAGING_DIR"
-  sha256sum rootfs-aura-base-x86_64.tar.gz \
+  sha256sum rootfs/aura-base-x86_64.tar.gz \
     boot/aura-kernel-image-x86_64.deb boot/aura-kernel-x86_64.deb \
     boot/vmlinuz-aura-installer boot/aura-installer-initramfs-x86_64.cpio.gz \
     boot/aura-legacy-bios.marker > aura-payloads.sha256
