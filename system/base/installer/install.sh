@@ -40,6 +40,13 @@ case "$ARCH:$(uname -m)" in
     x86_64:x86_64|aarch64:aarch64|riscv64:riscv64) ;;
     *) fail "installer architecture does not match this machine." ;;
 esac
+BOOT_MODE=uefi
+if [ ! -d /sys/firmware/efi ]; then
+    [ "$ARCH" = x86_64 ] || fail "Legacy BIOS installation is supported only on x86-64."
+    [ -s "$MEDIA_ROOT/boot/aura-legacy-bios.marker" ] ||
+        fail "this ISO does not provide the x86-64 Legacy BIOS installer path."
+    BOOT_MODE=legacy-bios
+fi
 [ -b "$MEDIA_DEVICE" ] || fail "installer media device is missing."
 # Verify the publisher signature and every payload hash before enumerating disks.
 [ -s "$ROOTFS_ARCHIVE" ] || fail "Debian root filesystem archive is missing."
@@ -67,8 +74,11 @@ case "$ARCH" in
         ;;
     *) fail "unsupported target architecture: $ARCH" ;;
 esac
+if [ "$BOOT_MODE" = legacy-bios ]; then
+    GRUB_TARGET=i386-pc
+fi
 
-for command_name in lsblk sfdisk blockdev wipefs mkfs.fat mkfs.ext4 blkid \
+for command_name in lsblk sfdisk blockdev wipefs mkfs.ext4 blkid \
                     udevadm tar grub-install sha256sum openssl dpkg chroot; do
     command -v "$command_name" >/dev/null 2>&1 ||
         fail "required installer command is unavailable: $command_name"
@@ -193,7 +203,11 @@ echo
 echo "DESTRUCTIVE OPERATION"
 echo "  Target: $TARGET_DISK"
 lsblk --nodeps --output NAME,SIZE,MODEL,TRAN "$TARGET_DISK"
-echo "  Layout: GPT / 512 MiB FAT32 EFI / ext4 root (remaining space)"
+if [ "$BOOT_MODE" = legacy-bios ]; then
+    echo "  Layout: GPT / 2 MiB BIOS Boot Partition / ext4 root (remaining space)"
+else
+    echo "  Layout: GPT / 512 MiB FAT32 EFI / ext4 root (remaining space)"
+fi
 echo "  ALL DATA ON $TARGET_DISK WILL BE DESTROYED."
 printf 'Type ERASE %s to confirm: ' "$TARGET_DISK"
 IFS= read -r confirmation
@@ -243,14 +257,24 @@ BLOCK_DEVICES
 echo
 echo "Installing Aura OS to $TARGET_DISK..."
 
-# GPT partition 1 is the EFI System Partition; partition 2 is the root filesystem.
+# UEFI uses an ESP + root. Legacy BIOS uses the GPT BIOS Boot Partition
+# required by GRUB i386-pc plus the same ext4 root filesystem.
 wipefs --all --force "$TARGET_DISK"
-sfdisk --wipe always --wipe-partitions always "$TARGET_DISK" <<'PARTITIONS'
+if [ "$BOOT_MODE" = legacy-bios ]; then
+    sfdisk --wipe always --wipe-partitions always "$TARGET_DISK" <<'PARTITIONS'
+label: gpt
+unit: sectors
+,2M,21686148-6449-6E6F-744E-656564454649
+,,L
+PARTITIONS
+else
+    sfdisk --wipe always --wipe-partitions always "$TARGET_DISK" <<'PARTITIONS'
 label: gpt
 unit: sectors
 ,512M,U
 ,,L
 PARTITIONS
+fi
 blockdev --rereadpt "$TARGET_DISK" || true
 udevadm settle --timeout=30 || true
 
@@ -263,38 +287,49 @@ ESP_PART=""
 ROOT_PART=""
 attempt=0
 while [ "$attempt" -lt 30 ]; do
-    ESP_PART="$(partition_for_number 1)"
-    ROOT_PART="$(partition_for_number 2)"
-    [ -n "$ESP_PART" ] && [ -n "$ROOT_PART" ] && break
+    if [ "$BOOT_MODE" = legacy-bios ]; then
+        ROOT_PART="$(partition_for_number 2)"
+    else
+        ESP_PART="$(partition_for_number 1)"
+        ROOT_PART="$(partition_for_number 2)"
+    fi
+    [ -n "$ROOT_PART" ] && {
+        [ "$BOOT_MODE" = legacy-bios ] || [ -n "$ESP_PART" ]
+    } && break
     attempt=$((attempt + 1))
     sleep 1
 done
-[ -b "$ESP_PART" ] || fail "EFI partition was not created or discovered."
 [ -b "$ROOT_PART" ] || fail "root partition was not created or discovered."
+if [ "$BOOT_MODE" != legacy-bios ]; then
+    [ -b "$ESP_PART" ] || fail "EFI partition was not created or discovered."
+    mkfs.fat -F 32 -n AURA_EFI "$ESP_PART"
+    ESP_UUID="$(blkid -s UUID -o value "$ESP_PART")"
+    [ -n "$ESP_UUID" ] || fail "could not read the new EFI filesystem UUID."
+fi
 
-mkfs.fat -F 32 -n AURA_EFI "$ESP_PART"
 # Keep 1% of ext4 blocks reserved for privileged recovery when root is full.
 mkfs.ext4 -F -m 1 -L AURA_ROOTFS "$ROOT_PART"
 ROOT_UUID="$(blkid -s UUID -o value "$ROOT_PART")"
-ESP_UUID="$(blkid -s UUID -o value "$ESP_PART")"
-[ -n "$ROOT_UUID" ] && [ -n "$ESP_UUID" ] ||
-    fail "could not read the new filesystem UUIDs."
-
+[ -n "$ROOT_UUID" ] || fail "could not read the new root filesystem UUID."
 mount -t ext4 "$ROOT_PART" "$ROOT_MNT"
 ROOT_MOUNTED=1
-mkdir -p "$ESP_MNT"
 tar --numeric-owner --xattrs --acls --same-owner \
     -xzf "$ROOTFS_ARCHIVE" -C "$ROOT_MNT"
 
-mkdir -p "$ROOT_MNT/boot" "$ESP_MNT"
-mount -t vfat -o umask=0077 "$ESP_PART" "$ESP_MNT"
-ESP_MOUNTED=1
-
-mkdir -p "$ROOT_MNT/etc" "$ROOT_MNT/boot/grub"
-cat > "$ROOT_MNT/etc/fstab" <<EOF
+mkdir -p "$ROOT_MNT/boot" "$ROOT_MNT/etc" "$ROOT_MNT/boot/grub"
+if [ "$BOOT_MODE" = legacy-bios ]; then
+    cat > "$ROOT_MNT/etc/fstab" <<EOF
+UUID=$ROOT_UUID / ext4 defaults,noatime,errors=remount-ro 0 1
+EOF
+else
+    mkdir -p "$ESP_MNT"
+    mount -t vfat -o umask=0077 "$ESP_PART" "$ESP_MNT"
+    ESP_MOUNTED=1
+    cat > "$ROOT_MNT/etc/fstab" <<EOF
 UUID=$ROOT_UUID / ext4 defaults,noatime,errors=remount-ro 0 1
 UUID=$ESP_UUID /boot/efi vfat umask=0077 0 2
 EOF
+fi
 
 cat > "$ROOT_MNT/etc/default/grub" <<'EOF'
 GRUB_DEFAULT=saved
@@ -308,12 +343,23 @@ EOF
 # embeds the GPG trust key and an enforcement policy. Never run grub-install
 # over that signed image: doing so would replace it with an unsigned loader.
 EFI_DIR="$ESP_MNT/EFI/BOOT"
-mkdir -p "$EFI_DIR" "$ROOT_MNT/etc/aura-kernel"
+mkdir -p "$ROOT_MNT/etc/aura-kernel"
+if [ "$BOOT_MODE" != legacy-bios ]; then
+    mkdir -p "$EFI_DIR"
+fi
 SECURE_BOOT_MEDIA=0
 if [ -s "$MEDIA_ROOT/secureboot/aura-uefi-db.cer" ]; then
     SECURE_BOOT_MEDIA=1
 fi
-if [ "$SECURE_BOOT_MEDIA" -eq 1 ] &&
+if [ "$BOOT_MODE" = legacy-bios ]; then
+    [ "$SECURE_BOOT_MEDIA" -eq 0 ] ||
+        fail "UEFI Secure Boot payloads must not be used in Legacy BIOS mode."
+    grub-install \
+        --target=i386-pc \
+        --boot-directory="$ROOT_MNT/boot" \
+        --recheck \
+        "$TARGET_DISK"
+elif [ "$SECURE_BOOT_MEDIA" -eq 1 ] &&
    { [ "$ARCH" = x86_64 ] || [ "$ARCH" = aarch64 ]; }; then
     SIGNED_GRUB_IMAGE="$MEDIA_ROOT/boot/aura-grub-$ARCH.efi"
     SIGNED_GRUB_CONFIG="$MEDIA_ROOT/boot/aura-grub-$ARCH.cfg"
@@ -347,7 +393,10 @@ printf '%s\n' "$ARCH" > "$ROOT_MNT/etc/aura-kernel/architecture"
 printf '%s\n' "$KERNEL_CMDLINE" > "$ROOT_MNT/etc/aura-kernel/cmdline"
 chmod 0644 "$ROOT_MNT/etc/aura-kernel/architecture" "$ROOT_MNT/etc/aura-kernel/cmdline"
 
-[ -s "$EFI_DIR/$EFI_LOADER" ] || fail "GRUB did not create the UEFI fallback loader $EFI_LOADER."
+if [ "$BOOT_MODE" != legacy-bios ]; then
+    [ -s "$EFI_DIR/$EFI_LOADER" ] ||
+        fail "GRUB did not create the UEFI fallback loader $EFI_LOADER."
+fi
 
 # Install the signed versioned image package and lifecycle meta package into
 # the matching target root. The post-install hook writes the initial GRUB menu.
@@ -366,9 +415,17 @@ mkdir -p "$ROOT_MNT/var/lib/aura"
     printf 'target_disk=%s\n' "$TARGET_DISK"
     printf 'root_partition=%s\n' "$ROOT_PART"
     printf 'root_uuid=%s\n' "$ROOT_UUID"
-    printf 'efi_partition=%s\n' "$ESP_PART"
-    printf 'efi_uuid=%s\n' "$ESP_UUID"
-    printf 'efi_loader=EFI/BOOT/%s\n' "$EFI_LOADER"
+    if [ "$BOOT_MODE" = legacy-bios ]; then
+        printf 'boot_mode=legacy-bios\n'
+        printf 'efi_partition=none\n'
+        printf 'efi_uuid=none\n'
+        printf 'efi_loader=none\n'
+    else
+        printf 'boot_mode=uefi\n'
+        printf 'efi_partition=%s\n' "$ESP_PART"
+        printf 'efi_uuid=%s\n' "$ESP_UUID"
+        printf 'efi_loader=EFI/BOOT/%s\n' "$EFI_LOADER"
+    fi
     printf 'recovery_target=aura-recovery.target\n'
     printf 'kernel_package=aura-kernel\n'
     kernel_version="$(cat "$ROOT_MNT/usr/share/aura-kernel/current-version")"
@@ -407,8 +464,10 @@ exec /bin/sh
 chmod 0600 "$ROOT_MNT/var/lib/aura/install-manifest"
 
 sync
-umount "$ESP_MNT"
-ESP_MOUNTED=0
+if [ "$ESP_MOUNTED" -eq 1 ]; then
+    umount "$ESP_MNT"
+    ESP_MOUNTED=0
+fi
 umount "$ROOT_MNT"
 ROOT_MOUNTED=0
 sync
