@@ -56,7 +56,10 @@ class LegacyBiosInstallerTests(unittest.TestCase):
         self.assertIn("scripts/build-bios-installer-iso.sh", workflow)
         self.assertIn("scripts/test-legacy-bios-iso-qemu.py", workflow)
         self.assertIn("if: matrix.target_arch == 'x86_64'", workflow)
-        self.assertIn("QEMU/SeaBIOS", self.read("scripts/test-legacy-bios-iso-qemu.py") + "QEMU/SeaBIOS")
+        bios_test = self.read("scripts/test-legacy-bios-iso-qemu.py")
+        self.assertIn("qemu-system-x86_64", bios_test)
+        self.assertIn('"pc,accel=tcg"', bios_test)
+        self.assertIn("SeaBIOS", bios_test)
 
 
 if __name__ == "__main__":
