@@ -44,14 +44,17 @@ on:
       - "docs/decisions/0023-installed-grub-signature-enforcement.md"
       - "tests/test_kernel_module_signing.py"
       - "scripts/build-uefi-iso.sh"
+      - "scripts/build-bios-installer-iso.sh"
       - "scripts/build-base-rootfs.sh"
       - "scripts/prepare-debian-trixie-keyring.sh"
       - "scripts/test-installer-qemu.py"
+      - "scripts/test-legacy-bios-iso-qemu.py"
       - "scripts/ensure-ubuntu-apt-sources.sh"
       - "scripts/verify_base_rootfs.py"
       - "scripts/verify_aarch64_efi_image.py"
       - "tests/test_installer_contract.py"
       - "tests/test_installer_release_workflow.py"
+      - "tests/test_legacy_bios_installer.py"
       - "tests/test_offline_diagnose.py"
       - "tests/test_hardware_report.py"
       - "docs/physical-device-validation.md"
@@ -104,14 +107,17 @@ on:
       - "docs/decisions/0023-installed-grub-signature-enforcement.md"
       - "tests/test_kernel_module_signing.py"
       - "scripts/build-uefi-iso.sh"
+      - "scripts/build-bios-installer-iso.sh"
       - "scripts/build-base-rootfs.sh"
       - "scripts/prepare-debian-trixie-keyring.sh"
       - "scripts/test-installer-qemu.py"
+      - "scripts/test-legacy-bios-iso-qemu.py"
       - "scripts/ensure-ubuntu-apt-sources.sh"
       - "scripts/verify_base_rootfs.py"
       - "scripts/verify_aarch64_efi_image.py"
       - "tests/test_installer_contract.py"
       - "tests/test_installer_release_workflow.py"
+      - "tests/test_legacy_bios_installer.py"
       - "tests/test_offline_diagnose.py"
       - "tests/test_hardware_report.py"
       - "docs/physical-device-validation.md"
@@ -169,6 +175,7 @@ jobs:
           bash -n scripts/build-base-rootfs.sh scripts/build-initramfs-target.sh \
             scripts/build-installer-initramfs.sh scripts/build-installed-kernel.sh \
             scripts/build-kernel-efi-iso.sh scripts/build-kernel-package.sh scripts/build-uefi-iso.sh \
+            scripts/build-bios-installer-iso.sh \
             scripts/prepare-uefi-secureboot-key.sh scripts/sign-efi-image.sh \
             scripts/verify-kernel-modules.sh scripts/prepare-grub-signing-key.sh \
             scripts/build-signed-grub-efi.sh scripts/build-grub-image-in-container.sh scripts/prepare-qemu-secureboot-vars.sh \
@@ -181,9 +188,10 @@ jobs:
             system/base/kernel/confirm-boot system/base/kernel/postinst \
             system/base/kernel/image-prerm system/base/kernel/image-postrm
           sh -n system/base/recovery/aura-recovery-banner
-          python3 -m py_compile scripts/test-installer-qemu.py scripts/test-kernel-update-qemu.py scripts/kernel_update_secureboot.py
+          python3 -m py_compile scripts/test-installer-qemu.py scripts/test-legacy-bios-iso-qemu.py scripts/test-kernel-update-qemu.py scripts/kernel_update_secureboot.py
           python3 -m unittest discover -s tests -p 'test_kernel_update_secureboot.py' -v
           python3 -m unittest discover -s tests -p 'test_installer_contract.py' -v
+          python3 -m unittest discover -s tests -p 'test_legacy_bios_installer.py' -v
           python3 -m unittest discover -s tests -p 'test_installer_release_workflow.py' -v
           python3 -m unittest discover -s tests -p 'test_offline_diagnose.py' -v
           python3 -m unittest discover -s tests -p 'test_hardware_report.py' -v
@@ -217,7 +225,7 @@ jobs:
             -o Acquire::Queue-Mode=access \
             install -y \
             build-essential bc bison flex libelf-dev libssl-dev libncurses-dev \
-            git gnupg curl perl cpio gzip binutils file mtools xorriso openssl sbsigntool grub-common apt-utils \
+            git gnupg curl perl cpio gzip binutils file mtools xorriso openssl sbsigntool grub-common grub-pc-bin apt-utils \
             mmdebstrap qemu-user-static binfmt-support e2fsprogs kmod util-linux \
             dosfstools python3-pexpect python3-virt-firmware \
             ${CROSS_PACKAGES} ${QEMU_PACKAGE} ${FIRMWARE_PACKAGES}
@@ -432,6 +440,17 @@ jobs:
           AURA_SECURE_BOOT: "1"
         run: bash scripts/build-uefi-iso.sh
 
+      - name: Assemble the x86-64 Legacy BIOS installer ISO
+        if: matrix.target_arch == 'x86_64'
+        env:
+          TARGET_ARCH: x86_64
+          AURA_INSTALLER_MODE: "1"
+        run: bash scripts/build-bios-installer-iso.sh
+
+      - name: Boot the Legacy BIOS installer ISO with SeaBIOS
+        if: matrix.target_arch == 'x86_64'
+        run: python3 scripts/test-legacy-bios-iso-qemu.py --iso "$GITHUB_WORKSPACE/build/iso/aura-os-x86_64-bios.iso"
+
       - name: Verify detached ISO signature and release-key fingerprint
         env:
           TARGET_ARCH: ${{ matrix.target_arch }}
@@ -521,6 +540,7 @@ jobs:
             build/iso/aura-os-${{ matrix.target_arch }}-uefi.iso.pub.fingerprint
             build/iso/aura-os-${{ matrix.target_arch }}-uefi.iso.provenance.json
             build/iso/aura-os-${{ matrix.target_arch }}-uefi.iso.eltorito.txt
+            build/iso/aura-os-x86_64-bios.iso*
             build/base-userspace/${{ matrix.target_arch }}/aura-base-${{ matrix.target_arch }}.tar.gz
             build/base-userspace/${{ matrix.target_arch }}/aura-base-${{ matrix.target_arch }}.tar.gz.sha256
             build/base-userspace/${{ matrix.target_arch }}/packages.tsv

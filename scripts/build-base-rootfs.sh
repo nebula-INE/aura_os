@@ -119,6 +119,10 @@ fi
 # These target-native packages provide the offline installer with FAT32
 # formatting and architecture-matched UEFI GRUB modules.
 PACKAGES+=(dosfstools fdisk grub2-common "$GRUB_PACKAGE")
+if [[ "$TARGET_ARCH" == "x86_64" ]]; then
+  # Install GRUB's i386-pc modules for the optional x86-64 Legacy BIOS path.
+  PACKAGES+=(grub-pc-bin)
+fi
 if [[ "${#PACKAGES[@]}" -eq 0 ]]; then
   echo "error: no packages were found in $PACKAGES_FILE" >&2
   exit 1
