@@ -201,7 +201,7 @@ class InstallerContractTests(unittest.TestCase):
         self.assertIn("aura_ui_error \"$*\"", installer)
         self.assertIn("aura_ui_is_guided", installer)
 
-        for package in ("cage", "libseat1", "seatd", "zenity"):
+        for package in ("cage", "libseat1", "seatd", "util-linux-extra", "zenity"):
             self.assertIn(package, gui_packages)
         self.assertNotIn("cage", base_packages)
         self.assertNotIn("zenity", base_packages)
