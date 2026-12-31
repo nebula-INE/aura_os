@@ -3,7 +3,7 @@
 cage
 libseat1
 seatd
-util-linux-extra
+kbd
 zenity
 adwaita-icon-theme
 fonts-dejavu-core
