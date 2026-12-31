@@ -107,11 +107,11 @@ install -D -m 0755 "$ROOT_DIR/system/base/installer/ui.sh" \
 # /usr is merged into the RAM-only installer rootfs; the regular Aura OS rootfs
 # archive therefore stays free of GTK, Wayland, and compositor packages.
 mapfile -t GUI_PACKAGES < <(sed -E 's/[[:space:]]*#.*$//; /^[[:space:]]*$/d' "$GUI_PACKAGES_FILE")
-[[ "\${#GUI_PACKAGES[@]}" -gt 0 ]] || {
+[[ "${#GUI_PACKAGES[@]}" -gt 0 ]] || {
   echo "error: installer graphical package manifest is empty." >&2
   exit 1
 }
-GUI_INCLUDE_PACKAGES="$(IFS=,; printf '%s' "\${GUI_PACKAGES[*]}")"
+GUI_INCLUDE_PACKAGES="$(IFS=,; printf '%s' "${GUI_PACKAGES[*]}")"
 GUI_ROOTFS="$OUT_DIR/gui-rootfs"
 DEBIAN_FRONTEND=noninteractive mmdebstrap \
   --mode=root \
