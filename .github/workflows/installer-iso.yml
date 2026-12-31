@@ -10,7 +10,7 @@ on:
       - "kernel/configs/**"
       - "initramfs/**"
       - "system/base/**"
-      - "system/installer/**
+      - "system/installer/**"
       - "docs/recovery-mode.md"
       - "docs/decisions/0012-installed-system-recovery-mode.md"
       - "Plan.md"
@@ -76,7 +76,7 @@ on:
       - "kernel/configs/**"
       - "initramfs/**"
       - "system/base/**"
-      - "system/installer/**
+      - "system/installer/**"
       - "docs/recovery-mode.md"
       - "docs/decisions/0012-installed-system-recovery-mode.md"
       - "Plan.md"
