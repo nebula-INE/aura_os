@@ -3,17 +3,17 @@
 # remain in install.sh; graphical UI is an optional installer-only frontend.
 
 aura_ui_is_dialog() {
-    [ "\${AURA_INSTALLER_UI:-text}" = "dialog" ] &&
+    [ "${AURA_INSTALLER_UI:-text}" = "dialog" ] &&
         command -v dialog >/dev/null 2>&1 &&
         [ -t 0 ]
 }
 
 aura_ui_is_graphical() {
-    [ "\${AURA_INSTALLER_UI:-text}" = "graphical" ] &&
+    [ "${AURA_INSTALLER_UI:-text}" = "graphical" ] &&
         command -v cage >/dev/null 2>&1 &&
         command -v zenity >/dev/null 2>&1 &&
         [ -S /run/seatd.sock ] &&
-        [ -n "\${XDG_RUNTIME_DIR:-}" ]
+        [ -n "${XDG_RUNTIME_DIR:-}" ]
 }
 
 aura_ui_is_guided() {
@@ -73,6 +73,9 @@ aura_ui_prepare_graphical() {
     fi
     [ -S /run/seatd.sock ] || return 1
 
+    AURA_INSTALLER_UI=graphical
+    export AURA_INSTALLER_UI
+
     # This is both a backend smoke test and the first visible confirmation that
     # the graphical session is working. If it cannot start, the caller falls
     # back to the console UI before any disk is selected.
@@ -116,7 +119,7 @@ aura_ui_menu() {
 aura_ui_input() {
     title=$1
     prompt=$2
-    initial_value=\${3:-}
+    initial_value=${3:-}
     if aura_ui_is_graphical; then
         aura_ui_graphical_run zenity --entry --no-markup \
             --title="$title" --text="$prompt" \
