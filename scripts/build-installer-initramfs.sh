@@ -38,6 +38,10 @@ done
   echo "error: installer init entry point is missing." >&2
   exit 1
 }
+[[ -s "$ROOT_DIR/system/base/installer/ui.sh" ]] || {
+  echo "error: guided installer UI helper is missing." >&2
+  exit 1
+}
 [[ -s "$ROOT_DIR/system/base/installer/install.sh" ]] || {
   echo "error: installer program is missing." >&2
   exit 1
@@ -82,6 +86,8 @@ tar --numeric-owner --xattrs --acls -xzf "$BASE_ARCHIVE" -C "$ROOTFS_DIR"
 # The installer is a separate in-memory Debian environment. Keep /init out of
 # the archive that will be installed onto the target root filesystem.
 install -m 0755 "$ROOT_DIR/system/base/installer/init" "$ROOTFS_DIR/init"
+install -D -m 0755 "$ROOT_DIR/system/base/installer/ui.sh" \
+  "$ROOTFS_DIR/usr/lib/aura/installer/ui.sh"
 install -D -m 0755 "$ROOT_DIR/system/base/installer/install.sh" \
   "$ROOTFS_DIR/usr/lib/aura/installer/install.sh"
 install -D -m 0755 "$ROOT_DIR/system/base/installer/rescue.sh" \
@@ -105,7 +111,7 @@ chmod 1777 "$ROOTFS_DIR/tmp"
 
 for command_name in lsblk sfdisk blockdev wipefs mkfs.fat mkfs.ext4 blkid \
                     udevadm tar grub-install mount umount swapon install basename sha256sum \
-                    findmnt e2fsck sed awk grep poweroff uname du df date sync mktemp \
+                    findmnt e2fsck sed awk grep poweroff uname du df date sync mktemp dialog \
                     mv rm tr id dirname find chmod readlink openssl dpkg; do
   if ! chroot "$ROOTFS_DIR" /bin/sh -c "command -v '$command_name' >/dev/null 2>&1"; then
     echo "error: installer runtime is missing required command: $command_name" >&2
@@ -133,6 +139,7 @@ cat "$ARCHIVE.sha256"
   printf 'Installer userspace: validated Debian 13 (trixie) base rootfs\n'
   printf 'Installer entry point: /init\n'
   printf 'Installer program: /usr/lib/aura/installer/install.sh\n'
+  printf 'Guided interface: dialog full-screen console wizard with text fallback\n'
   printf 'Recovery Center: /usr/lib/aura/installer/recovery-center.sh\n'
   printf 'Hardware inventory: /usr/lib/aura/installer/hardware-report.sh (read-only, RAM output)\n'
   printf 'Offline diagnostics: /usr/lib/aura/installer/diagnose.sh (read-only, RAM output)\n'

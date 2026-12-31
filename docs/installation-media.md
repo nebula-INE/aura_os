@@ -24,6 +24,12 @@ The installable ISO keeps the installation environment separate from the install
 - The installed system boots through its own ESP and GRUB fallback loader; it does not need the installation ISO after installation.
 - On x86-64 and AArch64 Secure Boot preview media, the signed manifest covers a firmware-signed GRUB EFI executable plus a separate GPG-signed menu and its detached signature. The GRUB core embeds the OpenPGP public key and a minimal bootstrap that enforces signatures before loading the menu with `configfile`. The signed kernel image package also carries the verification key and GPG-signed installed kernel/initramfs files. RISC-V keeps its existing GRUB path and is not part of this installed-chain preview.
 
+## Guided installation interface
+
+After choosing Install, the user can select the guided full-screen console interface (recommended) or the plain-text serial/console mode. The guided interface provides a disk picker showing device path, capacity, model, and transport; a separate target/layout review; two typed confirmations; and step-by-step progress/error/completion screens. It uses keyboard navigation and stays in the in-memory installer runtime. The text path remains available for serial consoles and automated QEMU validation. This is an approachable console wizard, not yet a graphical desktop installer; a graphics session and GTK/Wayland frontend remain future work.
+
+The recommended path uses the standard whole-disk layout below. The installer does not yet offer custom partition sizing or partition preservation; those must not be implied by the guided UI.
+
 ## Disk layout and safety
 
 The initial installation layout is intentionally small and explicit:
@@ -32,7 +38,7 @@ The initial installation layout is intentionally small and explicit:
 2. 512 MiB FAT32 EFI System Partition, filesystem label `AURA_EFI`.
 3. One ext4 root partition using the remaining disk space, filesystem label `AURA_ROOTFS`. The filesystem reserves 1% of ext4 blocks for privileged recovery and uses `errors=remount-ro` in `/etc/fstab` so detected ext4 errors remount root read-only.
 
-The installer lists eligible whole disks and does not choose a target automatically. It excludes the installer medium and its block-device ancestry, disks with mounted descendants, read-only disks, disks with active swap on a descendant partition, disks or partitions held by device-mapper/LVM/RAID/multipath consumers, and disks smaller than 4 GiB. The device identity, mount state, swap state, holder state, read-only flag, and minimum size are checked again after the two confirmations immediately before the first write. Before writing, the operator must select a disk number, type the exact `ERASE /dev/...` phrase, and then type `INSTALL AURA`.
+The installer lists eligible whole disks and does not choose a target automatically. It excludes the installer medium and its block-device ancestry, disks with mounted descendants, read-only disks, disks with active swap on a descendant partition, disks or partitions held by device-mapper/LVM/RAID/multipath consumers, and disks smaller than 4 GiB. The device identity, mount state, swap state, holder state, read-only flag, and minimum size are checked again after the two confirmations immediately before the first write. In guided mode, the user chooses a disk from a full-screen picker and types the exact `ERASE /dev/...` phrase and then `INSTALL AURA`; the text mode retains the equivalent numbered selection.
 
 **All existing data on the confirmed target disk is destroyed.** The installer does not provide a partition-preservation mode, encryption, LVM, separate home/data/swap partitions, or rollback. Do not test on a disk containing data you need.
 
