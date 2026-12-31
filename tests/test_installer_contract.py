@@ -167,6 +167,30 @@ class InstallerContractTests(unittest.TestCase):
         self.assertIn('child.sendline("5")', qemu_test)
         self.assertIn('child.sendline("2")', qemu_test)
 
+    def test_guided_installer_ui_is_optional_and_keeps_safe_text_fallback(self) -> None:
+        ui = self.read("system/base/installer/ui.sh")
+        installer_init = self.read("system/base/installer/init")
+        installer = self.read("system/base/installer/install.sh")
+        builder = self.read("scripts/build-installer-initramfs.sh")
+        packages = self.read("system/base/packages.txt")
+        qemu_test = self.read("scripts/test-installer-qemu.py")
+
+        self.assertIn('dialog --clear --stdout --title "$title" --menu', ui)
+        self.assertIn('dialog --clear --stdout --title "$title" --inputbox', ui)
+        self.assertIn('dialog --clear --title "$title" --msgbox', ui)
+        self.assertIn('dialog --clear --title "Installing Aura OS" --infobox', ui)
+        self.assertIn('AURA_INSTALLER_UI=dialog', installer_init)
+        self.assertIn('AURA_INSTALLER_UI=text', installer_init)
+        self.assertIn('aura_ui_menu "Choose installation disk"', installer)
+        self.assertIn('aura_ui_input "First safety confirmation"', installer)
+        self.assertIn('aura_ui_input "Final confirmation"', installer)
+        self.assertIn('aura_ui_progress "Step 1 of 5:', installer)
+        self.assertIn('aura_ui_error "$*"', installer)
+        self.assertIn('installer/ui.sh', builder)
+        self.assertIn('dialog', packages)
+        self.assertIn('child.sendline("t")', qemu_test)
+
+
     def test_installer_never_selects_a_target_automatically(self) -> None:
         installer = self.read("system/base/installer/install.sh")
         self.assertIn("Select the target disk number:", installer)

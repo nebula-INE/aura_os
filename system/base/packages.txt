@@ -3,6 +3,8 @@
 # until their hardware and memory costs are measured.
 systemd-sysv
 dbus
+# Full-screen keyboard-driven installer wizard.
+dialog
 systemd-resolved
 systemd-timesyncd
 apt

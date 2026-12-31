@@ -181,7 +181,7 @@ jobs:
             scripts/build-signed-grub-efi.sh scripts/build-grub-image-in-container.sh scripts/prepare-qemu-secureboot-vars.sh \
             scripts/build-kernel-apt-repository.sh scripts/prepare-apt-repository-key.sh scripts/ensure-ubuntu-apt-sources.sh scripts/build-kernel-update-test-repository.sh
           sh -n system/base/installer/init system/base/installer/install.sh \
-            system/base/installer/rescue.sh system/base/installer/backup.sh \
+            system/base/installer/ui.sh system/base/installer/rescue.sh system/base/installer/backup.sh \
             system/base/installer/restore.sh system/base/installer/diagnose.sh \
             system/base/installer/recovery-center.sh system/base/installer/hardware-report.sh system/base/installer/verify-media.sh \
             system/base/kernel/update-grub-menu system/base/kernel/activate-kernel \

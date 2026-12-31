@@ -8,6 +8,11 @@ export HOME=/root
 export TERM=linux
 export LC_ALL=C
 
+UI_HELPER=/usr/lib/aura/installer/ui.sh
+if [ -r "$UI_HELPER" ]; then
+    . "$UI_HELPER"
+fi
+
 mkdir -p /dev /proc /sys /run /run/udev /run/aura-media /newroot
 mount -t devtmpfs devtmpfs /dev 2>/dev/null || true
 mount -t proc proc /proc 2>/dev/null || true
@@ -111,6 +116,26 @@ case "$boot_mode" in
 esac
 
 echo "AURA_INSTALLER_READY"
+printf "\nChoose installer interface: [G]uided full-screen (recommended) or [T]ext mode [G]: "
+IFS= read -r interface_mode || interface_mode=""
+case "$interface_mode" in
+    ""|g|G|guided|GUIDED)
+        if command -v dialog >/dev/null 2>&1 && [ -t 0 ]; then
+            AURA_INSTALLER_UI=dialog
+        else
+            AURA_INSTALLER_UI=text
+            echo "[Aura OS] Guided UI is unavailable on this console; continuing in text mode."
+        fi
+        ;;
+    t|T|text|TEXT)
+        AURA_INSTALLER_UI=text
+        ;;
+    *)
+        echo "[Aura OS] Invalid interface selection. Falling back to text mode."
+        AURA_INSTALLER_UI=text
+        ;;
+esac
+export AURA_INSTALLER_UI
 if ! /bin/sh /usr/lib/aura/installer/install.sh; then
     echo "[Aura OS] Installer stopped with an error. No automatic disk selection was made."
 fi

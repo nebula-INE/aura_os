@@ -658,6 +658,8 @@ def run_installer(
         child.expect("Choose boot mode")
         child.sendline("i")
         child.expect("AURA_INSTALLER_READY")
+        child.expect("Choose installer interface")
+        child.sendline("t")
         child.expect("Select the target disk number:")
         child.sendline("1")
         child.expect(r"Type ERASE (/dev/[A-Za-z0-9]+) to confirm:")

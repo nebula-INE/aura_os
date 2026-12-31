@@ -7,6 +7,10 @@ export PATH
 export LC_ALL=C
 umask 077
 
+if [ -r /usr/lib/aura/installer/ui.sh ]; then
+    . /usr/lib/aura/installer/ui.sh
+fi
+
 MEDIA_ROOT=/run/aura-media
 MEDIA_DEVICE="${AURA_MEDIA_DEVICE:-}"
 ARCH="${AURA_TARGET_ARCH:-}"
@@ -31,7 +35,11 @@ cleanup() {
 trap cleanup EXIT HUP INT TERM
 
 fail() {
-    echo "[Aura OS] ERROR: $*" >&2
+    if command -v aura_ui_error >/dev/null 2>&1; then
+        aura_ui_error "$*" || true
+    else
+        echo "[Aura OS] ERROR: $*" >&2
+    fi
     exit 1
 }
 
@@ -91,14 +99,22 @@ fi
 [ -d /sys/class/block ] || fail "sysfs block-device inventory is unavailable."
 mkdir -p "$ROOT_MNT" "$ESP_MNT"
 
+if command -v aura_ui_message >/dev/null 2>&1 && aura_ui_is_dialog; then
+    aura_ui_message "Welcome to Aura OS" \
+        "The guided installer will help you install Aura OS.\n\nThe recommended installation uses the full selected disk and creates the standard boot and system partitions.\n\nAll existing data on the disk you confirm will be erased. The installer media and disks currently in use are excluded."
+fi
+
 # Resolve the complete ancestry of the live medium so it can never be selected
 # as an installation target (also protects hybrid USB media).
 MEDIA_ANCESTRY="$(lsblk --inverse --list --noheadings --paths --output NAME "$MEDIA_DEVICE" 2>/dev/null || printf '%s\n' "$MEDIA_DEVICE")"
 : > "$CANDIDATES_FILE"
+set --
 
-echo
-echo "Available installation disks (minimum size: 4 GiB):"
-echo "The installer media and disks with mounted filesystems are excluded."
+if ! aura_ui_is_dialog 2>/dev/null; then
+    echo
+    echo "Available installation disks (minimum size: 4 GiB):"
+    echo "The installer media and disks with mounted filesystems are excluded."
+fi
 disk_index=0
 for disk in $(lsblk --nodeps --noheadings --paths --output NAME,TYPE |
               awk '$2 == "disk" { print $1 }'); do
@@ -156,14 +172,30 @@ BLOCK_DEVICES
 
     disk_index=$((disk_index + 1))
     printf '%s\n' "$disk" >> "$CANDIDATES_FILE"
-    printf '  %s) %s\n' "$disk_index" "$(lsblk --nodeps --noheadings --output SIZE,MODEL,TRAN "$disk")"
+    disk_size_gib=$((size_bytes / 1073741824))
+    disk_model="$(lsblk --nodeps --noheadings --output MODEL "$disk" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')"
+    disk_transport="$(lsblk --nodeps --noheadings --output TRAN "$disk" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')"
+    disk_description="$disk - ${disk_size_gib} GiB"
+    [ -n "$disk_model" ] && disk_description="$disk_description - $disk_model"
+    [ -n "$disk_transport" ] && disk_description="$disk_description - $disk_transport"
+    if aura_ui_is_dialog; then
+        set -- "$@" "$disk_index" "$disk_description"
+    else
+        printf '  %s) %s\n' "$disk_index" "$(lsblk --nodeps --noheadings --output SIZE,MODEL,TRAN "$disk")"
+    fi
 done
 
 [ "$disk_index" -gt 0 ] || fail "no eligible installation disk was found."
 
-echo
-printf 'Select the target disk number: '
-IFS= read -r selection
+if aura_ui_is_dialog; then
+    selection="$(aura_ui_menu "Choose installation disk" \
+        "Select the whole disk to use. Its existing data will be erased:" "$@")" ||
+        fail "disk selection was cancelled. No disk was changed."
+else
+    echo
+    printf 'Select the target disk number: '
+    IFS= read -r selection
+fi
 case "$selection" in
     ''|*[!0-9]*) fail "invalid disk selection." ;;
 esac
@@ -203,22 +235,41 @@ done <<SWAP_DEVICES
 $(swapon --noheadings --raw --output NAME 2>/dev/null || true)
 SWAP_DEVICES
 
-echo
-echo "DESTRUCTIVE OPERATION"
-echo "  Target: $TARGET_DISK"
-lsblk --nodeps --output NAME,SIZE,MODEL,TRAN "$TARGET_DISK"
-if [ "$BOOT_MODE" = legacy-bios ]; then
-    echo "  Layout: GPT / 2 MiB BIOS Boot Partition / ext4 root (remaining space)"
+if aura_ui_is_dialog; then
+    if [ "$BOOT_MODE" = legacy-bios ]; then
+        disk_layout="GPT / 2 MiB BIOS Boot Partition / ext4 root (remaining space)"
+    else
+        disk_layout="GPT / 512 MiB FAT32 EFI / ext4 root (remaining space)"
+    fi
+    disk_summary="$(lsblk --nodeps --output NAME,SIZE,MODEL,TRAN "$TARGET_DISK")"
+    aura_ui_message "Review installation target" \
+        "Boot mode: $BOOT_MODE\n\nTarget disk:\n$disk_summary\n\nLayout:\n$disk_layout\n\nWARNING: ALL DATA ON $TARGET_DISK WILL BE DESTROYED."
+    confirmation="$(aura_ui_input "First safety confirmation" \
+        "Type exactly: ERASE $TARGET_DISK" "") ||
+        fail "disk erase confirmation was cancelled."
+    [ "$confirmation" = "ERASE $TARGET_DISK" ] ||
+        fail "disk erase confirmation did not match."
+    final_confirmation="$(aura_ui_input "Final confirmation" \
+        "This is the last check before writing. Type exactly: INSTALL AURA" "") ||
+        fail "final installation confirmation was cancelled."
 else
-    echo "  Layout: GPT / 512 MiB FAT32 EFI / ext4 root (remaining space)"
+    echo
+    echo "DESTRUCTIVE OPERATION"
+    echo "  Target: $TARGET_DISK"
+    lsblk --nodeps --output NAME,SIZE,MODEL,TRAN "$TARGET_DISK"
+    if [ "$BOOT_MODE" = legacy-bios ]; then
+        echo "  Layout: GPT / 2 MiB BIOS Boot Partition / ext4 root (remaining space)"
+    else
+        echo "  Layout: GPT / 512 MiB FAT32 EFI / ext4 root (remaining space)"
+    fi
+    echo "  ALL DATA ON $TARGET_DISK WILL BE DESTROYED."
+    printf 'Type ERASE %s to confirm: ' "$TARGET_DISK"
+    IFS= read -r confirmation
+    [ "$confirmation" = "ERASE $TARGET_DISK" ] ||
+        fail "disk erase confirmation did not match."
+    printf 'Final confirmation: type INSTALL AURA to begin writing: '
+    IFS= read -r final_confirmation
 fi
-echo "  ALL DATA ON $TARGET_DISK WILL BE DESTROYED."
-printf 'Type ERASE %s to confirm: ' "$TARGET_DISK"
-IFS= read -r confirmation
-[ "$confirmation" = "ERASE $TARGET_DISK" ] ||
-    fail "disk erase confirmation did not match."
-printf 'Final confirmation: type INSTALL AURA to begin writing: '
-IFS= read -r final_confirmation
 [ "$final_confirmation" = "INSTALL AURA" ] ||
     fail "final installation confirmation did not match."
 
@@ -258,8 +309,11 @@ done <<BLOCK_DEVICES
 $(lsblk --list --noheadings --paths --output NAME "$TARGET_DISK")
 BLOCK_DEVICES
 
-echo
-echo "Installing Aura OS to $TARGET_DISK..."
+aura_ui_progress "Step 1 of 5: Rechecking the selected disk and preparing the partition layout."
+if ! aura_ui_is_dialog; then
+    echo
+    echo "Installing Aura OS to $TARGET_DISK..."
+fi
 
 # UEFI uses an ESP + root. Legacy BIOS uses the GPT BIOS Boot Partition
 # required by GRUB i386-pc plus the same ext4 root filesystem.
@@ -281,6 +335,7 @@ PARTITIONS
 fi
 blockdev --rereadpt "$TARGET_DISK" || true
 udevadm settle --timeout=30 || true
+aura_ui_progress "Step 2 of 5: Creating and formatting the Aura system partitions."
 
 partition_for_number() {
     lsblk --list --noheadings --paths --output NAME,PARTN "$TARGET_DISK" |
@@ -317,6 +372,7 @@ ROOT_UUID="$(blkid -s UUID -o value "$ROOT_PART")"
 [ -n "$ROOT_UUID" ] || fail "could not read the new root filesystem UUID."
 mount -t ext4 "$ROOT_PART" "$ROOT_MNT"
 ROOT_MOUNTED=1
+aura_ui_progress "Step 3 of 5: Copying the offline Aura OS system files."
 tar --numeric-owner --xattrs --acls --same-owner \
     -xzf "$ROOTFS_ARCHIVE" -C "$ROOT_MNT"
 
@@ -343,6 +399,7 @@ GRUB_CMDLINE_LINUX="aura.rootfs=1"
 GRUB_CMDLINE_LINUX_DEFAULT=""
 EOF
 
+aura_ui_progress "Step 4 of 5: Installing and configuring the bootloader."
 # Secure Boot media carries a GRUB EFI executable whose core image already
 # embeds the GPG trust key and an enforcement policy. Never run grub-install
 # over that signed image: doing so would replace it with an unsigned loader.
@@ -406,6 +463,7 @@ fi
 # the matching target root. The post-install hook writes the initial GRUB menu.
 install -m 0644 "$KERNEL_IMAGE_PACKAGE" "$ROOT_MNT/tmp/aura-kernel-image-$ARCH.deb"
 install -m 0644 "$KERNEL_META_PACKAGE" "$ROOT_MNT/tmp/aura-kernel-$ARCH.deb"
+aura_ui_progress "Step 5 of 5: Installing the verified kernel packages and finalizing."
 chroot "$ROOT_MNT" /usr/bin/dpkg -i \
     "/tmp/aura-kernel-image-$ARCH.deb" "/tmp/aura-kernel-$ARCH.deb"
 rm -f "$ROOT_MNT/tmp/aura-kernel-image-$ARCH.deb" "$ROOT_MNT/tmp/aura-kernel-$ARCH.deb"
@@ -443,31 +501,6 @@ mkdir -p "$ROOT_MNT/var/lib/aura"
 chmod 0600 "$ROOT_MNT/var/lib/aura/install-manifest"
 
 sync
-umount "$ESP_MNT"
-ESP_MOUNTED=0
-umount "$ROOT_MNT"
-ROOT_MOUNTED=0
-sync
-
-echo
-echo "AURA_INSTALL_COMPLETE"
-echo "[Aura OS] Installation completed successfully."
-echo "Power off, remove the installer media, then boot from the installed disk."
-printf 'Press Enter to power off: '
-IFS= read -r _
-sync
-poweroff --force --force
-echo "[Aura OS] ERROR: poweroff command returned unexpectedly."
-exec /bin/sh
- "$ROOT_MNT/usr/share/aura-kernel/$kernel_version.conf"; then
-        printf 'initramfs_mode=embedded-in-kernel\n'
-    else
-        printf 'initramfs_mode=external\n'
-    fi
-} > "$ROOT_MNT/var/lib/aura/install-manifest"
-chmod 0600 "$ROOT_MNT/var/lib/aura/install-manifest"
-
-sync
 if [ "$ESP_MOUNTED" -eq 1 ]; then
     umount "$ESP_MNT"
     ESP_MOUNTED=0
@@ -478,10 +511,15 @@ sync
 
 echo
 echo "AURA_INSTALL_COMPLETE"
-echo "[Aura OS] Installation completed successfully."
-echo "Power off, remove the installer media, then boot from the installed disk."
-printf 'Press Enter to power off: '
-IFS= read -r _
+if aura_ui_is_dialog; then
+    aura_ui_message "Installation complete" \
+        "Aura OS was installed successfully on $TARGET_DISK.\n\n1. Power off the computer.\n2. Remove the USB drive or DVD.\n3. Turn the computer on and boot from the installed disk.\n\nThe first boot will guide you through creating your local administrator account."
+else
+    echo "[Aura OS] Installation completed successfully."
+    echo "Power off, remove the installer media, then boot from the installed disk."
+    printf 'Press Enter to power off: '
+    IFS= read -r _
+fi
 sync
 poweroff --force --force
 echo "[Aura OS] ERROR: poweroff command returned unexpectedly."

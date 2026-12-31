@@ -74,5 +74,5 @@ The static installer contract tests do not replace the destructive integration t
 ## Limitations
 
 - QEMU firmware profiles are reference validation, not universal hardware support.
-- No graphical installer is included; initial interaction uses a serial/system console.
+- The initial guided interface is a keyboard-driven full-screen console wizard using `dialog`, with the original plain-text serial-console path retained for automation and consoles where the full-screen UI is unavailable. This is not a graphical desktop installer; a Wayland/GTK installer remains a separate milestone because the install media does not yet start a graphics session.
 - Secure Boot, legacy BIOS, physical-device validation, Wi-Fi, desktop/display-manager support, partition preservation, encryption, updates, snapshots, and rollback are out of scope.
