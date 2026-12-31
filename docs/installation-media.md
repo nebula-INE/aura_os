@@ -26,7 +26,7 @@ The installable ISO keeps the installation environment separate from the install
 
 ## Guided installation interface
 
-After choosing Install, the user can select the guided full-screen console interface (recommended) or the plain-text serial/console mode. The guided interface provides a disk picker showing device path, capacity, model, and transport; a separate target/layout review; two typed confirmations; and step-by-step progress/error/completion screens. It uses keyboard navigation and stays in the in-memory installer runtime. The text path remains available for serial consoles and automated QEMU validation. This is an approachable console wizard, not yet a graphical desktop installer; a graphics session and GTK/Wayland frontend remain future work.
+After choosing Install, the user can select the graphical installer (recommended), the full-screen keyboard-driven console interface, or plain-text mode. On systems with a DRM/KMS graphics device and at least 768 MiB of available memory, the installer starts a single-application Wayland session with Cage and presents GTK dialogs through Zenity. The graphical flow includes the welcome screen, disk picker (device path, capacity, model, and transport), target/layout review, both typed safety confirmations, step notifications, errors, and completion instructions. The GUI packages are assembled as a separate installer-only overlay in the in-memory initramfs; they are not added to the installed Aura OS root filesystem. If the display device, seat service, or memory requirement is unavailable, the installer falls back to the console wizard and then plain text. Serial QEMU tests continue to exercise the text path.
 
 The recommended path uses the standard whole-disk layout below. The installer does not yet offer custom partition sizing or partition preservation; those must not be implied by the guided UI.
 
@@ -48,7 +48,7 @@ The `Aura installable UEFI media` workflow builds each target independently. Its
 
 1. Build and validate the upstream Linux kernel and persistent-root initramfs.
 2. Bootstrap and validate the Debian 13 (trixie) base rootfs, including architecture-matched GRUB EFI modules, the `grub2-common` package providing `grub-install`, and FAT formatting tools.
-3. Create the separate in-memory installer rootfs/initramfs and installer EFI-stub kernel.
+3. Create the separate in-memory installer rootfs/initramfs, build an architecture-matched Cage/Zenity GUI package overlay for that installer only, and build the installer EFI-stub kernel.
 4. Build a separate installed-system EFI-stub kernel. GRUB supplies the root UUID and boot arguments; x86-64/AArch64 load the persistent initramfs with GRUB, while RV64GC carries the small persistent-root /init embedded in the kernel to avoid the external-initrd handoff failure observed in the RISC-V QEMU profile.
 5. For x86-64 and AArch64, build an owner-signed GRUB EFI image with its OpenPGP key embedded and mandatory file-signature verification. Keep the embedded configuration limited to signature enforcement, root discovery, and loading the signed external menu. Sign that menu, the installed versioned kernel, and external initramfs; install the menu/signature pair under `/boot/grub` and install the prebuilt GRUB EFI image without overwriting it with grub-install.
 6. Build the installable ISO, sign its payload manifest and detached ISO checksum, and record the signing mode, public key, El Torito report, and provenance.

@@ -167,28 +167,53 @@ class InstallerContractTests(unittest.TestCase):
         self.assertIn('child.sendline("5")', qemu_test)
         self.assertIn('child.sendline("2")', qemu_test)
 
-    def test_guided_installer_ui_is_optional_and_keeps_safe_text_fallback(self) -> None:
+    def test_graphical_installer_is_optional_and_keeps_safe_console_fallbacks(self) -> None:
         ui = self.read("system/base/installer/ui.sh")
         installer_init = self.read("system/base/installer/init")
         installer = self.read("system/base/installer/install.sh")
         builder = self.read("scripts/build-installer-initramfs.sh")
-        packages = self.read("system/base/packages.txt")
+        base_packages = self.read("system/base/packages.txt")
+        gui_packages = self.read("system/installer/gui-packages.txt")
+        workflow = self.read(".github/workflows/installer-iso.yml")
         qemu_test = self.read("scripts/test-installer-qemu.py")
 
-        self.assertIn('dialog --clear --stdout --title "$title" --menu', ui)
-        self.assertIn('dialog --clear --stdout --title "$title" --inputbox', ui)
-        self.assertIn('dialog --clear --title "$title" --msgbox', ui)
-        self.assertIn('dialog --clear --title "Installing Aura OS" --infobox', ui)
-        self.assertIn('AURA_INSTALLER_UI=dialog', installer_init)
-        self.assertIn('AURA_INSTALLER_UI=text', installer_init)
-        self.assertIn('aura_ui_menu "Choose installation disk"', installer)
-        self.assertIn('aura_ui_input "First safety confirmation"', installer)
-        self.assertIn('aura_ui_input "Final confirmation"', installer)
-        self.assertIn('aura_ui_progress "Step 1 of 5:', installer)
-        self.assertIn('aura_ui_error "$*"', installer)
-        self.assertIn('installer/ui.sh', builder)
-        self.assertIn('dialog', packages)
+        self.assertIn("cage -s --", ui)
+        self.assertIn("zenity --list", ui)
+        self.assertIn("zenity --entry", ui)
+        self.assertIn("zenity --info", ui)
+        self.assertIn("zenity --error", ui)
+        self.assertIn("/dev/dri/card*", ui)
+        self.assertIn("MemAvailable:", ui)
+        self.assertIn("786432", ui)
+        self.assertIn("seatd -g video", ui)
+        self.assertIn("openvt -f -s", ui)
+        self.assertIn("AURA_INSTALLER_UI:-text", ui)
+        self.assertIn("aura_ui_is_guided", ui)
+
+        self.assertIn("aura_ui_prepare_graphical", installer_init)
+        self.assertIn("AURA_INSTALLER_UI=graphical", installer_init)
+        self.assertIn("AURA_INSTALLER_UI=dialog", installer_init)
+        self.assertIn("AURA_INSTALLER_UI=text", installer_init)
+        self.assertIn("aura_ui_menu \"Choose installation disk\"", installer)
+        self.assertIn("aura_ui_input \"First safety confirmation\"", installer)
+        self.assertIn("aura_ui_input \"Final confirmation\"", installer)
+        self.assertIn("aura_ui_progress \"Step 1 of 5:", installer)
+        self.assertIn("aura_ui_error \"$*\"", installer)
+        self.assertIn("aura_ui_is_guided", installer)
+
+        for package in ("cage", "libseat1", "seatd", "zenity"):
+            self.assertIn(package, gui_packages)
+        self.assertNotIn("cage", base_packages)
+        self.assertNotIn("zenity", base_packages)
+        self.assertIn("GUI_PACKAGES_FILE", builder)
+        self.assertIn("mmdebstrap", builder)
+        self.assertIn('cp -a "$GUI_ROOTFS/usr/." "$ROOTFS_DIR/usr/"', builder)
+        self.assertIn('chroot "$ROOTFS_DIR" /usr/sbin/ldconfig', builder)
+        self.assertIn("cage zenity seatd openvt", builder)
+        self.assertEqual(workflow.count('      - "system/installer/**"'), 2)
         self.assertIn('child.sendline("t")', qemu_test)
+
+
 
 
     def test_installer_never_selects_a_target_automatically(self) -> None:

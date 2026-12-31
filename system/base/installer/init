@@ -116,15 +116,27 @@ case "$boot_mode" in
 esac
 
 echo "AURA_INSTALLER_READY"
-printf "\nChoose installer interface: [G]uided full-screen (recommended) or [T]ext mode [G]: "
+printf "\nChoose installer interface: [G]raphical (recommended), [D]ialog, or [T]ext [G]: "
 IFS= read -r interface_mode || interface_mode=""
 case "$interface_mode" in
-    ""|g|G|guided|GUIDED)
+    ""|g|G|graphical|GRAPHICAL)
+        if aura_ui_prepare_graphical; then
+            AURA_INSTALLER_UI=graphical
+            echo "[Aura OS] Starting the graphical installer."
+        elif command -v dialog >/dev/null 2>&1 && [ -t 0 ]; then
+            AURA_INSTALLER_UI=dialog
+            echo "[Aura OS] Graphics are unavailable or memory is limited; using the guided console interface."
+        else
+            AURA_INSTALLER_UI=text
+            echo "[Aura OS] Graphics and the guided console UI are unavailable; using text mode."
+        fi
+        ;;
+    d|D|dialog|DIALOG)
         if command -v dialog >/dev/null 2>&1 && [ -t 0 ]; then
             AURA_INSTALLER_UI=dialog
         else
             AURA_INSTALLER_UI=text
-            echo "[Aura OS] Guided UI is unavailable on this console; continuing in text mode."
+            echo "[Aura OS] Dialog is unavailable; continuing in text mode."
         fi
         ;;
     t|T|text|TEXT)

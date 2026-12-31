@@ -99,7 +99,7 @@ fi
 [ -d /sys/class/block ] || fail "sysfs block-device inventory is unavailable."
 mkdir -p "$ROOT_MNT" "$ESP_MNT"
 
-if command -v aura_ui_message >/dev/null 2>&1 && aura_ui_is_dialog; then
+if command -v aura_ui_message >/dev/null 2>&1 && aura_ui_is_guided; then
     aura_ui_message "Welcome to Aura OS" \
         "The guided installer will help you install Aura OS.\n\nThe recommended installation uses the full selected disk and creates the standard boot and system partitions.\n\nAll existing data on the disk you confirm will be erased. The installer media and disks currently in use are excluded."
 fi
@@ -110,7 +110,7 @@ MEDIA_ANCESTRY="$(lsblk --inverse --list --noheadings --paths --output NAME "$ME
 : > "$CANDIDATES_FILE"
 set --
 
-if ! aura_ui_is_dialog 2>/dev/null; then
+if ! aura_ui_is_guided 2>/dev/null; then
     echo
     echo "Available installation disks (minimum size: 4 GiB):"
     echo "The installer media and disks with mounted filesystems are excluded."
@@ -178,7 +178,7 @@ BLOCK_DEVICES
     disk_description="$disk - ${disk_size_gib} GiB"
     [ -n "$disk_model" ] && disk_description="$disk_description - $disk_model"
     [ -n "$disk_transport" ] && disk_description="$disk_description - $disk_transport"
-    if aura_ui_is_dialog; then
+    if aura_ui_is_guided; then
         set -- "$@" "$disk_index" "$disk_description"
     else
         printf '  %s) %s\n' "$disk_index" "$(lsblk --nodeps --noheadings --output SIZE,MODEL,TRAN "$disk")"
@@ -187,7 +187,7 @@ done
 
 [ "$disk_index" -gt 0 ] || fail "no eligible installation disk was found."
 
-if aura_ui_is_dialog; then
+if aura_ui_is_guided; then
     selection="$(aura_ui_menu "Choose installation disk" \
         "Select the whole disk to use. Its existing data will be erased:" "$@")" ||
         fail "disk selection was cancelled. No disk was changed."
@@ -235,7 +235,7 @@ done <<SWAP_DEVICES
 $(swapon --noheadings --raw --output NAME 2>/dev/null || true)
 SWAP_DEVICES
 
-if aura_ui_is_dialog; then
+if aura_ui_is_guided; then
     if [ "$BOOT_MODE" = legacy-bios ]; then
         disk_layout="GPT / 2 MiB BIOS Boot Partition / ext4 root (remaining space)"
     else
@@ -310,7 +310,7 @@ $(lsblk --list --noheadings --paths --output NAME "$TARGET_DISK")
 BLOCK_DEVICES
 
 aura_ui_progress "Step 1 of 5: Rechecking the selected disk and preparing the partition layout."
-if ! aura_ui_is_dialog; then
+if ! aura_ui_is_guided; then
     echo
     echo "Installing Aura OS to $TARGET_DISK..."
 fi
@@ -511,7 +511,7 @@ sync
 
 echo
 echo "AURA_INSTALL_COMPLETE"
-if aura_ui_is_dialog; then
+if aura_ui_is_guided; then
     aura_ui_message "Installation complete" \
         "Aura OS was installed successfully on $TARGET_DISK.\n\n1. Power off the computer.\n2. Remove the USB drive or DVD.\n3. Turn the computer on and boot from the installed disk.\n\nThe first boot will guide you through creating your local administrator account."
 else
