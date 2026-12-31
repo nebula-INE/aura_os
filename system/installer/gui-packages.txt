@@ -1,0 +1,9 @@
+# Installer-only graphical runtime. Do not move these into system/base/packages.txt:
+# the GUI is unpacked into the RAM-resident installer initramfs only.
+cage
+libseat1
+seatd
+kbd
+zenity
+adwaita-icon-theme
+fonts-dejavu-core
